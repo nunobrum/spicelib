@@ -21,6 +21,8 @@ import os
 import sys
 import unittest
 from copy import copy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 sys.path.append(
     os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + "/../"))  # add project root to lib search path
@@ -366,6 +368,27 @@ class SpiceEditor_Test(unittest.TestCase):
         self.assertEqual('IRF540', regex_m.match('M1 N1 N2 N3 N4 IRF540').group('value'), "Tested MOSFET Value")
         self.assertEqual('IRF540', regex_m.match('M1 N1 N2 N3 IRF540').group('value'), "Tested MOSFET Value")
         self.assertEqual('M', regex_m.match('M1 N1 N2 N3 N4 M').group('value'), "Tested MOSFET Model")
+
+    def test_library_lookup_matches_complete_subcircuit_name(self):
+        with TemporaryDirectory() as tmp:
+            library = Path(tmp) / "divider.lib"
+            library.write_text(
+                "* Divider test library\n"
+                ".subckt DIV_FAST in out\nR1 in out 1k\n.ends DIV_FAST\n"
+                ".subckt DIV in out\nR2 in out 2k\n.ends DIV\n",
+                encoding="utf-8",
+            )
+
+            for name, expected in (("DIV", "DIV"), ("div", "DIV"),
+                                   ("DIV_FAST", "DIV_FAST")):
+                with self.subTest(name=name):
+                    subckt = SpiceCircuit.find_subckt_in_lib(str(library), name)
+                    self.assertIsNotNone(subckt)
+                    self.assertEqual(subckt.netlist[0].obj.split()[1], expected)
+
+            for name in ("DI", "DIV_FAS"):
+                with self.subTest(name=name):
+                    self.assertIsNone(SpiceCircuit.find_subckt_in_lib(str(library), name))
 
     def test_subcircuits(self):
         regex_x = component_replace_regexs['X']
