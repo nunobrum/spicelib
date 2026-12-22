@@ -46,6 +46,7 @@ sys.path.append(
 
 import spicelib
 from spicelib.raw.raw_read import RawRead
+from spicelib.raw.raw_classes import Axis
 from numpy import pi, angle, exp
 
 test_dir = "../examples/testfiles/" if os.path.abspath(os.curdir).endswith("unittests") else "./examples/testfiles/"
@@ -415,6 +416,13 @@ testset = {
 
 
 class RawReader_Test(unittest.TestCase):
+
+    def test_infer_steps_without_log_metadata(self):
+        axis = Axis("time", "time", 5, data=[0.0, 1.0, 2.0, 0.0, 1.0])
+        axis.set_steps([])
+
+        self.assertEqual(axis.step_offsets, [0, 3])
+        self.assertEqual(axis.step_info, [{"run": 1}, {"run": 2}])
 
     def _testframe(self, type: str, func):
         for simulator in testset:

@@ -1,6 +1,6 @@
 # README <!-- omit in toc -->
 
-_current version: 1.6.4_
+_current version: 1.6.5_
 
 *spicelib* is a toolchain of python utilities design to interact with spice simulators, as for example:
 
@@ -1133,6 +1133,9 @@ For support and improvement requests please open an Issue
 in [GitHub spicelib issues](https://github.com/nunobrum/spicelib/issues)
 
 ## History
+* Version 1.6.5
+  * Fixing problem with .SUBCKT naming (PR #329)
+  * Fixing issue #330 - RawRead.get_axis() raises RuntimeError on binary RAW files in lazy mode (traces_to_read=None)
 * Version 1.6.4
   * Qspice support in linux platform
   * Fixing issue #318 - Bug fix on the generation of Qspice netlists with ¥ ports
