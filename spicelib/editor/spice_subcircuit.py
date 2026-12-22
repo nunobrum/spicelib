@@ -970,7 +970,7 @@ class SpiceCircuit(BaseSubCircuit):
         :meta private:
         """
         # 0. Setup things
-        reg_subckt = re.compile(SUBCKT_CLAUSE_FIND + subckt_name, re.IGNORECASE)
+        reg_subckt = re.compile(SUBCKT_CLAUSE_FIND + re.escape(subckt_name) + r"(?=\s|$)", re.IGNORECASE)
         # 1. Find Encoding
         try:
             encoding = detect_encoding(library, r"[\* a-zA-Z]")
