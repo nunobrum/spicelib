@@ -513,6 +513,20 @@ class RawReader_Test(unittest.TestCase):
                             # Call the function passed as argument, to perform additional tests
                             func(my_raw, expected_tracelen, tracelen, main_axis if has_axis else None)
 
+    def test_export_columns_lazy_axis(self):
+        """In lazy mode, export() must add the axis even if no trace was read before (see issue #330)"""
+        for file in ("TRAN - STEP.raw", "AC.raw", "dc_ltspice.bin.raw"):
+            with self.subTest(file=file):
+                eager = RawRead(test_dir + file, traces_to_read="*")
+                axis_name, trace_name = eager.get_trace_names()[:2]
+                columns = [trace_name]
+                data = RawRead(test_dir + file).export(columns=columns)
+                self.assertEqual([axis_name, trace_name], list(data), "the axis is the first column")
+                self.assertEqual([trace_name], columns, "the list given by the caller is not changed")
+                expected = eager.export(columns=[trace_name])
+                for name in expected:
+                    self.assertTrue((data[name] == expected[name]).all(), f"{name} has the same data")
+
     def test_rawreaders_ac(self):
         # All AC tests use the same circuit as source, and the same simulation configuration
         # As a result, we can reuse the same expected values for all AC tests

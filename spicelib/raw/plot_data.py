@@ -938,8 +938,9 @@ class PlotData(PlotInterface):
         if columns is None:
             columns = self.get_trace_names()  # if no columns are given, use all traces
         else:
-            if self._axis and self._axis.name not in columns:  # If axis is not in the list, add it
-                columns.insert(0, self._axis.name)
+            # The axis may not be loaded yet (lazy mode), so take its name from the header information.
+            if self._has_axis and self._trace_info[0].name not in columns:  # If axis is not in the list, add it
+                columns = [self._trace_info[0].name] + list(columns)
 
         if isinstance(step, list):
             steps_to_read = step  # If a list of steps is given, use it
