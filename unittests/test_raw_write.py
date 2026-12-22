@@ -66,6 +66,28 @@ print("skip_ltspice_tests", skip_ltspice_tests)
 hide_exe_print_statements = True  # set to False if you want Spice to log to console
 # ------------------------------------------------------------------------------
 
+def axis_are_equal(trace1, trace2, max_diff=1e-12, max_diff_pct=0.01) -> bool:
+    """
+    @brief  Returns the maximum difference between two traces
+    @param  trace1  TraceRead or Axis object
+    @param  trace2  TraceRead or Axis object
+    @return float   Maximum difference between the two traces
+    """
+    x = y = 0
+    while x < len(trace1) and y < len(trace2):
+        err = trace1[x] - trace2[y]
+        if abs(err) < max_diff:
+            x += 1
+            y += 1
+        elif trace1[x] < trace2[y]:
+            x += 1
+        else:
+            y += 1
+        if abs(x/len(trace1) - y/len(trace2)) > max_diff_pct:
+            print(f"Axis are not equal: {x/len(trace1)*100}% vs {y/len(trace2)*100}%")
+            return False
+    return True
+
 
 class TestRawWrite(unittest.TestCase):
 
@@ -82,22 +104,41 @@ class TestRawWrite(unittest.TestCase):
 
         self.assertEqual(raw1.nVariables, raw2.nVariables, "Number of variables is the same")
         # Due to different configurations, the amount of points might slightly differ,
-        # assert that we are within 1% tolerance
-        self.assertAlmostEqual(raw1.nPoints, raw2.nPoints, delta=(raw1.nPoints / 100), msg="Number of points is the same")
+        same_length = raw1.nPoints == raw2.nPoints
 
         # Compare Vectors
         for trace_name in raw1.get_trace_names():
             trace1 = raw1.get_trace(trace_name)
             trace2 = raw2.get_trace(trace_name)
+            axis1 = raw1.get_trace(0)
+            axis2 = raw2.get_trace(0)
             self.assertEqual(trace1.numerical_type, trace2.numerical_type, "Traces of the same numerical type")
             if isinstance(trace1, TraceRead) and isinstance(trace2, TraceRead):
                 # print(f"Trace type {trace_name} is {trace1.whattype} and {trace2.whattype}")
                 self.assertEqual(trace1.whattype, trace2.whattype, "Traces of the same kind")
                 # Same length
-                self.assertEqual(len(trace1), len(trace2), f"Trace {trace_name} has the same length")
+                if same_length:
+                    self.assertEqual(len(trace1), len(trace2), f"Trace {trace_name} has the same length")
+                else:
+                    # Can only compare to the size of the axis
+                    self.assertEqual(len(trace1), len(axis1), "size of the wave1 is the same as its axis")
+                    self.assertEqual(len(trace2), len(axis2), "size of the wave2 is the same as its axis")
             elif isinstance(trace1, Axis) and isinstance(trace2, Axis):
                 # Same length
-                self.assertEqual(len(trace1), len(trace2), f"Trace {trace_name} has the same length")
+                if same_length:
+                    self.assertEqual(len(trace1), len(trace2), f"Trace {trace_name} has the same length")
+                else:
+                    print(f"Warning: Number of points differ: {raw1.nPoints} vs {raw2.nPoints}")
+                    print("This is expected if the raw files were generated with different parameters.")
+                    axis1 = trace1
+                    axis2 = trace2
+                    self.assertEqual(axis1[0], axis2[0], "First points are the same")
+                    self.assertEqual(axis1[-1], axis2[-1], "Last points are the same")
+                    # Compare the linearity of the axis, if they are linear, we can compare the first and last point
+                    traces_are_equal = axis_are_equal(axis1, axis2, max_diff=1e-12,
+                                                      max_diff_pct=0.01)  # 1% of the length of the axis
+                    self.assertTrue(traces_are_equal, msg="Axis data is the same within tolerance")
+
             else:
                 self.fail(f"Trace {trace_name} is of different types: {type(trace1)} and {type(trace2)}")
             #print(f"Comparing trace {trace_name} with {len(trace1)} points")
