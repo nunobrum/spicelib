@@ -287,7 +287,7 @@ class RawWrite:
                 while e < len(my_axis)-1 and i < len(other_axis)-1:
                     error = other_axis[i] - my_axis[e]
                     if abs(error) < admissible_error:
-                        new_axis.append(my_axis[e])
+                        new_axis.append(min(my_axis[e], other_axis[i]))
                         i += 1
                         e += 1
                     elif error < 0:

@@ -320,14 +320,11 @@ class PlotData(PlotInterface):
             except SpiceReadException as err:
                 _logger.warning(f"Plot nr. {self._plot_nr}: {str(err)}\nError in auto-detecting steps in '{raw_filename}'")
                 if self._has_axis:
-                    number_of_steps = 0
-                    if self._axis is not None:
-                        for v in self._axis.data:
-                            if v == self._axis.data[0]:
-                                number_of_steps += 1
+                    # The axis is loaded lazily; defer step inference until its data is available.
+                    self._steps = []
                 else:
                     number_of_steps = self._nPoints
-                self._steps = [{'run': i + 1} for i in range(number_of_steps)]
+                    self._steps = [{'run': i + 1} for i in range(number_of_steps)]
 
         if self._verbose:
             _logger.info(f"Plot nr. {self._plot_nr}: Plot read successfully.")
@@ -785,7 +782,7 @@ class PlotData(PlotInterface):
         :raises RuntimeError: if the RAW file does not have an axis.
         :return: Array with the X axis
         """
-        if self._axis:
+        if self._has_axis:
             axis = self.get_trace(0)
             assert isinstance(axis, Axis), "This RAW file does not have an axis."
             return axis.get_wave(step)
@@ -799,13 +796,14 @@ class PlotData(PlotInterface):
         :param step: the step index, defaults to 0
         :return: The number of data points
         """
-        if self._axis is None:
+        if not self._has_axis:
             # If there is no axis, the length is the number of points
             return self._nPoints
         else:
             # If there is an axis, the length is the length of the axis at the given step
-            assert isinstance(self._axis, Axis), "This RAW file does not have an axis."
-            return self._axis.get_len(step)
+            axis = self.get_trace(0)
+            assert isinstance(axis, Axis), "This RAW file does not have an axis."
+            return axis.get_len(step)
 
     def _load_step_information(self, filename: Path):
         if 'Command' not in self._raw_params:

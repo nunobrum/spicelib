@@ -24,6 +24,17 @@ import numpy as np
 from numpy import zeros, complex128, float32, float64
 
 
+def get_step_offsets(data: np.ndarray | list) -> list[int]:
+    """Find the indices where a stepped axis restarts at its initial value."""
+    if len(data) == 0:
+        return []
+
+    offsets = [0]
+    first_value = data[0]
+    offsets.extend(i for i, value in enumerate(data[1:], start=1) if value == first_value)
+    return offsets
+
+
 class DataSet:
     """
     This is the base class for storing all traces of a RAW file. Returned by the get_trace() or by the get_axis()
@@ -95,22 +106,12 @@ class Axis(DataSet):
         self.step_offsets = None
 
     def set_steps(self, step_info: list[dict]):
-        self.step_info = step_info
-        self.step_offsets = [None for _ in range(len(step_info))]
+        self.step_offsets = get_step_offsets(self.data)
+        self.step_info = step_info or [{'run': i + 1} for i in range(len(self.step_offsets))]
 
-        # Now going to calculate the point offset for each step
-        self.step_offsets[0] = 0
-        i = 1
-        k = 1
-        while i < len(self.data):
-            if self.data[i] == self.data[0]:
-                self.step_offsets[k] = i
-                k += 1
-            i += 1
-
-        if k != len(self.step_info):
+        if len(self.step_offsets) != len(self.step_info):
             raise SpiceReadException("The file a different number of steps than expected.\n" +
-                                     "Expecting %d got %d" % (len(self.step_offsets), k))
+                                     "Expecting %d got %d" % (len(self.step_info), len(self.step_offsets)))
 
     def step_offset(self, step: int) -> int:
         """
