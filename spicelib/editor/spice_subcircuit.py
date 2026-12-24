@@ -768,7 +768,7 @@ class SpiceCircuit(BaseSubCircuit):
                 try:
                     if reference[0] in prefixes:
                         answer.append(reference)  # Appends only the designators
-                except IndexError or TypeError:
+                except (IndexError, TypeError):
                     pass
         return answer
 
