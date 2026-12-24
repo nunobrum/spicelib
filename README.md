@@ -1135,7 +1135,7 @@ in [GitHub spicelib issues](https://github.com/nunobrum/spicelib/issues)
 ## History
 * Version 1.6.5
   * Fixing problem with .SUBCKT naming (PR #329)
-  * Fixing issue #330 - RawRead.get_axis() raises RuntimeError on binary RAW files in lazy mode (traces_to_read=None)
+  * Fixing issue #330 - RawRead.get_axis() raises RuntimeError on binary RAW files in lazy mode (traces_to_read=None) (and PR #330)
 * Version 1.6.4
   * Qspice support in linux platform
   * Fixing issue #318 - Bug fix on the generation of Qspice netlists with ¥ ports
