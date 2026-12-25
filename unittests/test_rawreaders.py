@@ -535,6 +535,24 @@ class RawReader_Test(unittest.TestCase):
                 for name in expected:
                     self.assertTrue((data[name] == expected[name]).all(), f"{name} has the same data")
 
+    def test_export_keeps_axis(self):
+        """export() must not replace an axis that is already loaded. LTspice stores some of the time points with a
+        negative sign, and only the Axis class corrects that."""
+        # Normal access and fast access binary files. Both are 5ms simulations with 21 points.
+        for file in ("tran_ltspice.bin.raw", "tran_ltspice.fast.bin.raw"):
+            for traces_to_read in (None, "time", "*"):
+                raw = RawRead(test_dir + file, traces_to_read=traces_to_read)
+                for export_nr in (1, 2):
+                    with self.subTest(file=file, traces_to_read=traces_to_read, export_nr=export_nr):
+                        time = raw.export()["time"]
+                        self.assertEqual(21, len(time))
+                        self.assertEqual(0, time[0])
+                        self.assertAlmostEqual(5e-3, time[-1], 12)
+                        self.assertTrue((time[1:] > time[:-1]).all(), "time always increases")
+                        self.assertIsInstance(raw.get_trace("time"), Axis)
+                        self.assertTrue((raw.get_axis() == time).all(), "get_axis() has the same data")
+                        self.assertEqual(21, raw.get_len())
+
     def test_rawreaders_ac(self):
         # All AC tests use the same circuit as source, and the same simulation configuration
         # As a result, we can reuse the same expected values for all AC tests
