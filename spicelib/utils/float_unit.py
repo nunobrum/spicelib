@@ -63,12 +63,12 @@ def parse_value(value, accept_invalid):
                 i += 1
 
             if i < l:  # Still has characters to consume
-                if value[i] in _MULT:
+                if value[i:].upper().startswith('MEG'):  # to support Spice like qualifier 'MEG'
+                    multiplier = _MULT['M']  # in any letter case, so that 'meg' is not read as milli
+                    i += 3
+                elif value[i] in _MULT:
                     multiplier = _MULT[value[i]]
-                    if value[i:].upper().startswith('MEG'):  # to support Spice like qualifier 'MEG'
-                        i += 3
-                    else:
-                        i += 1
+                    i += 1
                 elif value[i].upper() == 'R':  # This supports the format 4R7
                     i += 1
                     unit = 'Ω'

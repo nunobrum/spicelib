@@ -320,6 +320,10 @@ class SpiceEditor_Test(unittest.TestCase):
         check_value(self, regex_r, "Rq N1 N2 10K6", 10600)
         check_value(self, regex_r, "Rq N1 N2 11Meg", 11E6)
         check_value(self, regex_r, "Rq N1 N2 10Meg5", 10.5e6)
+        check_value(self, regex_r, "Rq N1 N2 11meg", 11E6)
+        check_value(self, regex_r, "Rq N1 N2 11MEG", 11E6)
+        check_value(self, regex_r, "Rq N1 N2 10meg5", 10.5e6)
+        check_value(self, regex_r, "Rq N1 N2 11m", 11E-3)
         check_value(self, regex_r, "Rq N1 N2 {param1 + Param2}", "{param1 + Param2}")
 
     def test_capacitors(self):
