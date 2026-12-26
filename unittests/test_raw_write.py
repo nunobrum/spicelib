@@ -247,6 +247,55 @@ class TestRawWrite(unittest.TestCase):
         LW.save(temp_dir + "Batch_Test_Combine.raw")
         self.equal_raw_files(golden_dir + "Batch_Test_Combine.raw", temp_dir + "Batch_Test_Combine.raw")
 
+    @staticmethod
+    def _write_line(filename, time, name, slope):
+        """Writes a raw file with a single trace, which is proportional to the time"""
+        time = np.array(time, dtype=float)
+        raw = RawWrite(fastacces=False)
+        raw.add_trace(Trace('time', time))
+        raw.add_trace(Trace(name, slope * time))
+        raw.save(filename)
+        return RawRead(filename)
+
+    def test_axis_alignment_keeps_all_points(self):
+        """The new axis has the points of both files, and the traces are interpolated to it"""
+        for time1, time2, expected in (
+                ([0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3]),
+                ([0, 1, 2, 3], [0, 0.5, 3], [0, 0.5, 1, 2, 3]),
+                ([0, 1, 2, 4], [0, 0.5, 1.5, 4], [0, 0.5, 1, 1.5, 2, 4]),
+                # These end at different times, only the common part is kept.
+                # In the second one, the new axis is different but has the same length as the existing one.
+                ([0, 1, 2, 3], [0, 2, 5], [0, 1, 2, 3]),
+                ([0, 1, 2, 4], [0, 0.5, 2.5], [0, 0.5, 1, 2, 2.5]),
+                ([0, 1, 4, 5], [0, 0.5, 2], [0, 0.5, 1, 2]),
+        ):
+            with self.subTest(time1=time1, time2=time2):
+                raw1 = self._write_line(temp_dir + "line1.raw", time1, 'V(a)', 3)
+                raw2 = self._write_line(temp_dir + "line2.raw", time2, 'V(b)', 5)
+                LW = RawWrite(fastacces=False)
+                LW.add_traces_from_raw(raw1, 'V(a)')
+                LW.add_traces_from_raw(raw2, 'V(b)', force_axis_alignment=True)
+                LW.save(temp_dir + "lines.raw")
+                merged = RawRead(temp_dir + "lines.raw")
+                expected = np.array(expected)
+                np.testing.assert_allclose(merged.get_axis(), expected)
+                np.testing.assert_allclose(merged.get_wave('V(a)'), 3 * expected)
+                np.testing.assert_allclose(merged.get_wave('V(b)'), 5 * expected)
+
+    def test_axis_alignment_step(self):
+        """The requested step is imported, and the source file object is not changed"""
+        LR = RawRead(testfiles_dir + "TRAN - STEP.raw")
+        LW = RawWrite(fastacces=False)
+        LW.add_traces_from_raw(LR, 'V(out)')
+        LW.add_traces_from_raw(LR, 'V(out)', step=2, add_tag='step2', force_axis_alignment=True)
+        self.assertEqual('V(out)', LR.get_trace('V(out)').name)
+        LW.save(temp_dir + "two_steps.raw")
+        merged = RawRead(temp_dir + "two_steps.raw")
+        time = merged.get_axis()
+        for name, step in (('V(out)', 0), ('V(out_step2)', 2)):
+            expected = np.interp(time, LR.get_axis(step), LR.get_wave('V(out)', step))
+            np.testing.assert_allclose(merged.get_wave(name), expected, rtol=1e-5, atol=1e-6)
+
     @unittest.skipIf(skip_ltspice_tests, "Skip if not in windows environment")
     def test_task_iterators(self):
         """
