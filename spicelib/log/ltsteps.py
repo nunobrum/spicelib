@@ -180,14 +180,14 @@ class LTSpiceExport:
         fin = open(export_filename, encoding=self.encoding)
         file_header = fin.readline()
 
-        self.headers = file_header.split('\t')
+        self.headers = file_header.rstrip('\n').split('\t')
         # Set to read header
         go_header = True
 
         curr_dic = {}
-        self.dataset = {}
+        self.dataset = {key.lower(): [] for key in self.headers}
 
-        regx = re.compile(r"Step Information: ([\w=\d\. -]+) +\(Run: (\d*)/\d*\)\n")
+        regx = re.compile(r"Step Information: (.+?) +\((?:Run|Step): (\d*)/\d*\)\n")
         for line in fin:
             if line.startswith("Step Information:"):
                 match = regx.match(line)
@@ -200,9 +200,6 @@ class LTSpiceExport:
 
                     if go_header:
                         go_header = False  # This is executed only once
-                        for key in self.headers:
-                            self.dataset[key.lower()] = []  # Initializes an empty list
-
                         for key in curr_dic:
                             self.dataset[key.lower()] = []  # Initializes an empty list
 

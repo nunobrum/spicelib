@@ -37,6 +37,7 @@ import os  # platform independent paths
 # ------------------------------------------------------------------------------
 # Python Libs
 import sys  # python path handling
+import tempfile
 import unittest  # performs test
 import pprint  # pretty print handling
 
@@ -45,7 +46,7 @@ import pprint  # pretty print handling
 
 sys.path.append(
     os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + "/../"))  # add project root to lib search path
-from spicelib.log.ltsteps import LTSpiceLogReader
+from spicelib.log.ltsteps import LTSpiceExport, LTSpiceLogReader
 from spicelib.raw.raw_read import RawRead
 from spicelib.editor.spice_editor import SpiceEditor
 from spicelib.sim.sim_runner import SimRunner, RunTask
@@ -610,6 +611,35 @@ class test_spicelib(unittest.TestCase):
 
         self.assertEqual(log.step_count, 0, "Bare .step line should not count as valid step")
         self.assertDictEqual(log.stepset, {}, "Bare .step line should not populate stepset")
+
+    def read_ltspice_export(self, text):
+        with tempfile.TemporaryDirectory() as folder:
+            export_file = os.path.join(folder, "export.txt")
+            with open(export_file, "w", encoding="utf-8") as f:
+                f.write(text)
+            return LTSpiceExport(export_file)
+
+    def test_ltspice_export_without_steps(self):
+        """Data exported from a simulation without .STEP has no 'Step Information' lines"""
+        export = self.read_ltspice_export("time\tV(out)\tI(R1)\n0.0\t1.0\t0.1\n0.5\t2.0\t0.2\n")
+        self.assertEqual(export.headers, ["time", "V(out)", "I(R1)"])
+        self.assertDictEqual(export.dataset, {"time": [0.0, 0.5], "v(out)": [1.0, 2.0], "i(r1)": [0.1, 0.2]})
+
+    def test_ltspice_export_with_steps(self):
+        for label in ("Run", "Step"):  # Newer LTspice versions write Step instead of Run
+            with self.subTest(label=label):
+                export = self.read_ltspice_export(
+                    "time\tV(out)\n"
+                    f"Step Information: R=1K C=2  ({label}: 1/2)\n0.0\t1.0\n0.5\t2.0\n"
+                    f"Step Information: R=1e+06 C=2  ({label}: 2/2)\n0.0\t3.0\n"
+                )
+                self.assertDictEqual(export.dataset, {
+                    "time": [0.0, 0.5, 0.0],
+                    "v(out)": [1.0, 2.0, 3.0],
+                    "runno": ["1", "1", "2"],
+                    "r": ["1K", "1K", 1e6],
+                    "c": [2, 2, 2],
+                })
 
 
     # 
