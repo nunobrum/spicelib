@@ -19,6 +19,7 @@
 
 import math
 from collections.abc import Iterable
+from operator import index
 
 __author__ = "Nuno Canto Brum <nuno.brum@gmail.com>"
 __copyright__ = "Copyright 2021, Fribourg Switzerland"
@@ -85,9 +86,36 @@ class sweep(BaseIterator):
             self.finished = True
             raise StopIteration
 
+class _FixedCountSweep(sweep):
+    """A restartable linear sweep controlled by point count, not a float boundary."""
+
+    def __init__(self, start: int | float, stop: int | float, count: int):
+        self.count = index(count)
+        if self.count < 2:
+            raise ValueError("Point count must be at least 2")
+        step = (stop - start) / (self.count - 1)
+        if not math.isfinite(step):
+            raise ValueError("Sweep spacing must be finite")
+        super().__init__(start, stop, step)
+
+    def __next__(self):
+        if self.niter >= self.count:
+            self.finished = True
+            raise StopIteration
+        # The last calculation can round past (or short of) the requested end.
+        # Count iterations explicitly and return the supplied endpoint exactly.
+        if self.niter == self.count - 1:
+            val = self.stop
+        else:
+            val = self.start + self.niter * self.step
+        self.niter += 1
+        return val
+
+
 def sweep_n(start: int | float, stop: int | float, N: int) -> Iterable[float]:
     """Helper function.
-    Generator function that generates a 'N' number of points between a start and a stop interval.
+    Generate exactly N points (N >= 2) between distinct start and stop values,
+    including both endpoints.
     Advantages towards the range python built-in functions
     - Supports floating point arguments
     - Supports both up and down sweeps-
@@ -97,7 +125,7 @@ def sweep_n(start: int | float, stop: int | float, N: int) -> Iterable[float]:
         >>> list(sweep_n(15, -15, 13))
         [15, 12.5, 10.0, 7.5, 5.0, 2.5, 0.0, -2.5, -5.0, -7.5, -10.0, -12.5, -15.0]
         """
-    return sweep(start, stop, (stop-start)/(N-1))
+    return _FixedCountSweep(start, stop, N)
 
 
 class sweep_log(BaseIterator):
