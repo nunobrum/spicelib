@@ -313,7 +313,7 @@ class TraceRead(DataSet):
         :param step: Optional parameter the step index.
         :return: The number of data points
         """
-        return self.axis.step_offset(step + 1)
+        return self.axis.get_len(step)
 
     def __len__(self):
         """

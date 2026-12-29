@@ -535,6 +535,12 @@ class RawReader_Test(unittest.TestCase):
                 for name in expected:
                     self.assertTrue((data[name] == expected[name]).all(), f"{name} has the same data")
 
+    def test_trace_get_len_stepped(self):
+        raw = RawRead(test_dir + "TRAN - STEP.raw", traces_to_read="*")
+        for trace in (raw.axis, raw.get_trace("V(out)")):
+            for step in raw.get_steps():
+                self.assertEqual(trace.get_len(step), len(trace.get_wave(step)))
+
     def test_rawreaders_ac(self):
         # All AC tests use the same circuit as source, and the same simulation configuration
         # As a result, we can reuse the same expected values for all AC tests
