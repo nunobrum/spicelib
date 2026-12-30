@@ -198,13 +198,14 @@ class Axis(DataSet):
             timex = self.get_time_axis(step)
         else:
             timex = self.get_wave(step)
+        descending = len(timex) > 1 and timex[-1] < timex[0]
         for i, x in enumerate(timex):
             if x == t:
                 return i
-            elif x > t:
+            elif (x < t if descending else x > t):
                 # Needs to interpolate the data
                 if i == 0:
-                    raise IndexError("Time position is lower than t0")
+                    raise IndexError("Position precedes the start of the sweep")
                 frac = (t - timex[i - 1]) / (timex[i] - timex[i - 1])
                 return i - 1 + frac
 
@@ -313,7 +314,7 @@ class TraceRead(DataSet):
         :param step: Optional parameter the step index.
         :return: The number of data points
         """
-        return self.axis.step_offset(step + 1)
+        return self.axis.get_len(step)
 
     def __len__(self):
         """

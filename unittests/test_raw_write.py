@@ -34,6 +34,7 @@ import os  # platform independent paths
 # ------------------------------------------------------------------------------
 # Python Libs
 import sys  # python path handling
+import tempfile
 import unittest  # performs test
 import logging
 
@@ -90,6 +91,17 @@ def axis_are_equal(trace1, trace2, max_diff=1e-12, max_diff_pct=0.01) -> bool:
 
 
 class TestRawWrite(unittest.TestCase):
+
+    def test_descending_dc_sweep(self) -> None:
+        raw = RawWrite()
+        raw.add_trace(Trace("V1", [4., 2., 0.], numerical_type="double"))
+        raw.add_trace(Trace("V(out)", [2., 1., 0.]))
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "divider.raw")
+            raw.save(path)
+            trace = RawRead(path).get_trace("V(out)")
+            self.assertEqual(trace.get_point_at(3.), 1.5)
+            self.assertEqual(trace.get_point_at(0.), 0.)
 
     def equal_raw_files(self, file1, file2):
         raw1 = RawRead(file1)
