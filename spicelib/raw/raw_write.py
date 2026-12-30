@@ -28,7 +28,7 @@ from time import strftime
 
 from .raw_read import RawRead
 from .raw_classes import DataSet
-from numpy import array, float32, zeros
+from numpy import array, array_equal, float32, zeros
 
 
 class Trace(DataSet):
@@ -284,7 +284,7 @@ class RawWrite:
                 i = 0  # incomming data counter
                 e = 0  # existing data counter
 
-                while e < len(my_axis)-1 and i < len(other_axis)-1:
+                while e < len(my_axis) and i < len(other_axis):
                     error = other_axis[i] - my_axis[e]
                     if abs(error) < admissible_error:
                         new_axis.append(min(my_axis[e], other_axis[i]))
@@ -303,8 +303,11 @@ class RawWrite:
                 for trace_name in trace_filter:
                     imported_trace = other.get_trace(trace_name)
                     new_name = self._rename_netlabel(trace_name, **kwargs)
-                    imported_trace.name = new_name
-                    self._imported_data.append(imported_trace)
+                    # Keep the axis of this raw next to the data, it is needed when interpolating to the new axis
+                    self._imported_data.append((
+                        Trace(new_name, imported_trace.get_wave(from_step), imported_trace.whattype,
+                              imported_trace.numerical_type),
+                        other_axis))
         else:
             assert len(self._traces[0]) == len(other.get_axis(from_step)), \
                 "The two instances should have the same size. To avoid this use force_axis_alignment=True option"
@@ -331,15 +334,14 @@ class RawWrite:
     def _consolidate(self):
         if self._new_axis and self._imported_data:
             new_axis = self._new_axis
-            axis_length = len(new_axis)
             old_axis = self._traces[0]
-            if axis_length != len(old_axis):
-                my_axis = old_axis.data
+            my_axis = old_axis.data
+            if not array_equal(my_axis, new_axis):
                 for trace in self._traces[1:]:
                     trace.data = self._interpolate(trace.data, my_axis, new_axis)
-            for imported_trace in self._imported_data:
+            for imported_trace, imported_axis in self._imported_data:
                 new_trace = Trace(imported_trace.name,
-                                  self._interpolate(imported_trace.get_wave(), imported_trace.axis.get_wave(), new_axis),
+                                  self._interpolate(imported_trace.data, imported_axis, new_axis),
                                   imported_trace.whattype, imported_trace.numerical_type)
                 self._traces.append(new_trace)
             self._traces[0] = Trace(old_axis.name, new_axis,
