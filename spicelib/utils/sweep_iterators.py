@@ -30,6 +30,12 @@ class BaseIterator:
     """Common implementation to all Iterator classes"""
 
     def __init__(self, /, start: int | float, step: int | float, count: int = 1):
+        if not isinstance(count, int):
+            raise TypeError("Parameter count must be an integer")
+        if count < 2:
+            raise ValueError("Point count must be at least 2")
+        if not math.isfinite(start) or not math.isfinite(step):
+            raise ValueError("Sweep parameters must be finite")
         self.start = start
         self.step = step
         self.count = count
@@ -83,7 +89,7 @@ class sweep(BaseIterator):
         super().__init__(start, step, count)
 
 
-def sweep_n(start: int | float, stop: int | float, N: int) -> Iterable[float]:
+def sweep_n(start: int | float, stop: int | float, count: int) -> Iterable[float]:
     """Helper function.
     Generate exactly N points (N >= 2) between distinct start and stop values,
     including both endpoints.
@@ -96,8 +102,10 @@ def sweep_n(start: int | float, stop: int | float, N: int) -> Iterable[float]:
         >>> list(sweep_n(15, -15, 13))
         [15.0, 12.5, 10.0, 7.5, 5.0, 2.5, 0.0, -2.5, -5.0, -7.5, -10.0, -12.5, -15.0]
         """
-    step = (stop - start) / (N - 1)
-    return BaseIterator(start, step, N)
+    if count < 2:
+        raise ValueError("Point count must be at least 2")
+    step = (stop - start) / (count - 1)
+    return BaseIterator(start, step, count)
 
 
 class sweep_log(BaseIterator):
@@ -138,10 +146,10 @@ class sweep_log(BaseIterator):
 
 class sweep_log_n(BaseIterator):
     """Helper function.
-    Generator function that generates a 'N' number of points between a start and a stop interval.
+    Generator function that generates a 'count' number of points between a start and a stop interval.
     Advantages towards the range python built-in functions
     - Supports floating point arguments
-    - Supports both up and down sweeps-
+    - Supports both up and down sweeps
     Usage:
         >>> list(sweep_log_n(1, 10, 6))
         [1.0, 1.5848931924611136, 2.5118864315095806, 3.9810717055349736, 6.309573444801934, 10.000000000000004]
