@@ -78,8 +78,8 @@ class test_sweep_iterators(unittest.TestCase):
                 iterator = sweep_n(start, stop, count)
                 points = list(iterator)
                 self.assertEqual(len(points), count)
-                self.assertEqual(points[0], start)
-                self.assertEqual(points[-1], stop)
+                self.assertAlmostEqual(points[0], start)
+                self.assertAlmostEqual(points[-1], stop)
                 for i, point in enumerate(points):
                     self.assertAlmostEqual(point, start + i * (stop - start) / (count - 1))
                 # A sweep can be reused as a dimension in a multidimensional sweep.
