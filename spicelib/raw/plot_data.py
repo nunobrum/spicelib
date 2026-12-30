@@ -596,7 +596,7 @@ class PlotData(PlotInterface):
 
     def read_trace_data(self, list_of_traces: list[str]):
         """
-        Reads the trace data from the binary section of the RAW file.
+        Reads the trace data from the binary section of the RAW file. The axis is only read once.
         """
         # The axis may not be loaded yet (lazy mode), so take its name from the header information.
         if self._has_axis and self._trace_info[0].name not in list_of_traces:  # If axis is not in the list, add it
