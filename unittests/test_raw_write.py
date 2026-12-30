@@ -103,6 +103,29 @@ class TestRawWrite(unittest.TestCase):
             self.assertEqual(trace.get_point_at(3.), 1.5)
             self.assertEqual(trace.get_point_at(0.), 0.)
 
+    def test_write_raw_descending(self) -> None:
+        axis = [4., 2., 0.]
+        with tempfile.TemporaryDirectory() as directory:
+            raw_files = []
+            for name, values in (("first", [16., 4., 0.]), ("second", [8., 2., 0.])):
+                path = os.path.join(directory, f"{name}.raw")
+                raw = RawWrite(fastacces=False)
+                raw.add_trace(Trace("V1", axis, "voltage", "double"))
+                raw.add_trace(Trace(f"V({name})", values))
+                raw.save(path)
+                raw_files.append(RawRead(path))
+
+            combined = RawWrite(fastacces=False)
+            combined.add_traces_from_raw(raw_files[0], "V(first)")
+            combined.add_traces_from_raw(raw_files[1], "V(second)", force_axis_alignment=True)
+            output_path = os.path.join(directory, "combined.raw")
+            combined.save(output_path)
+
+            result = RawRead(output_path)
+            np.testing.assert_array_equal(result.get_axis(), axis)
+            np.testing.assert_array_equal(result.get_wave("V(first)"), [16., 4., 0.])
+            np.testing.assert_array_equal(result.get_wave("V(second)"), [8., 2., 0.])
+
     def equal_raw_files(self, file1, file2):
         raw1 = RawRead(file1)
         raw2 = RawRead(file2)

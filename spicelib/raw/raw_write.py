@@ -28,7 +28,7 @@ from time import strftime
 
 from .raw_read import RawRead
 from .raw_classes import DataSet
-from numpy import array, array_equal, float32, zeros
+from numpy import array, array_equal, float32, searchsorted, zeros
 
 
 class Trace(DataSet):
@@ -319,16 +319,15 @@ class RawWrite:
 
     @staticmethod
     def _interpolate(trace_data, trace_axis, new_axis: array):
+        descending = trace_axis[1] < trace_axis[0]
+        if descending:
+            trace_axis = trace_axis[::-1]
+            trace_data = trace_data[::-1]
         new_data = zeros(len(new_axis), dtype=trace_data.dtype)
-        new_data[0] = trace_data[0]
-
-        slope = (trace_data[1] - trace_data[0])/(trace_axis[1] - trace_axis[0])
-        i = 1
-        for j, t in enumerate(new_axis):
-            while trace_axis[i] < t:
-                i += 1
-                slope = (trace_data[i] - trace_data[i-1])/(trace_axis[i] - trace_axis[i-1])
-            new_data[j] = trace_data[i-1] + slope * (t - trace_axis[i-1])
+        indices = searchsorted(trace_axis, new_axis, side='right')
+        indices = indices.clip(1, len(trace_axis) - 1)
+        fractions = (new_axis - trace_axis[indices - 1]) / (trace_axis[indices] - trace_axis[indices - 1])
+        new_data[:] = trace_data[indices - 1] + fractions * (trace_data[indices] - trace_data[indices - 1])
         return new_data
 
     def _consolidate(self):
