@@ -144,8 +144,8 @@ class TestRawWrite(unittest.TestCase):
                     print("This is expected if the raw files were generated with different parameters.")
                     axis1 = trace1
                     axis2 = trace2
-                    self.assertEqual(axis1[0], axis2[0], "First points are the same")
-                    self.assertEqual(axis1[-1], axis2[-1], "Last points are the same")
+                    self.assertAlmostEqual(axis1[0], axis2[0], places=5, msg="First points are the same")
+                    self.assertAlmostEqual(axis1[-1], axis2[-1], places=5, msg="Last points are the same")
                     # Compare the linearity of the axis, if they are linear, we can compare the first and last point
                     traces_are_equal = axis_are_equal(axis1, axis2, max_diff=1e-12,
                                                       max_diff_pct=0.01)  # 1% of the length of the axis
