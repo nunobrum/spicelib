@@ -193,6 +193,7 @@ class Axis(DataSet):
         :type t: float
         :param step: step number
         :returns: The position of parameter /t/ in the axis
+        :raises IndexError: if the point is outside the axis range
         """
         if self.name == 'time':
             timex = self.get_time_axis(step)
@@ -208,6 +209,8 @@ class Axis(DataSet):
                     raise IndexError("Position precedes the start of the sweep")
                 frac = (t - timex[i - 1]) / (timex[i] - timex[i - 1])
                 return i - 1 + frac
+        else:
+            raise IndexError("Position exceeds the end of the sweep")
 
     def get_len(self, step: int = 0) -> int:
         """

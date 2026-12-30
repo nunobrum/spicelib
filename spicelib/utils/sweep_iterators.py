@@ -19,7 +19,6 @@
 
 import math
 from collections.abc import Iterable
-from operator import index
 
 __author__ = "Nuno Canto Brum <nuno.brum@gmail.com>"
 __copyright__ = "Copyright 2021, Fribourg Switzerland"
