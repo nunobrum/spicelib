@@ -37,8 +37,10 @@ import os  # platform independent paths
 # ------------------------------------------------------------------------------
 # Python Libs
 import sys  # python path handling
+import tempfile  # creates temporary directories for the test files
 import unittest  # performs test
 import logging
+from pathlib import Path
 
 sys.path.append(
     os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + "/../")
@@ -424,6 +426,50 @@ class RawReader_Test(unittest.TestCase):
         self.assertEqual(axis.step_offsets, [0, 3])
         self.assertEqual(axis.step_info, [{"run": 1}, {"run": 2}])
 
+    def test_ascii_stepped_raw(self):
+        """ASCII RAW file with stepped data: the steps can only be located after the axis data is read"""
+        RAW = """Title: * repro
+Date: Tue Dec 29 10:00:00 2026
+Plotname: Transient Analysis
+Flags: real forward stepped
+No. Variables: 2
+No. Points: 6
+Offset: 0.0
+Command: Linear Technology Corporation LTspice
+Variables:
+\t0\ttime\ttime
+\t1\tV(out)\tvoltage
+Values:
+0\t\t0.0
+\t1.0
+1\t\t1.0
+\t2.0
+2\t\t2.0
+\t3.0
+3\t\t0.0
+\t4.0
+4\t\t1.0
+\t5.0
+5\t\t2.0
+\t6.0
+"""
+        LOG = """Circuit: * repro
+
+.step r=500
+.step r=1000
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            raw_file = Path(folder) / "repro.raw"
+            raw_file.write_text(RAW)
+            raw_file.with_suffix(".log").write_text(LOG)
+            raw = RawRead(raw_file, dialect="ltspice")
+            self.assertEqual(raw.steps, [{"r": 500}, {"r": 1000}], "The steps from the .log file are not read")
+            self.assertEqual(list(raw.get_steps()), [0, 1], "Two steps are expected")
+            self.assertEqual(list(raw.get_axis(0)), [0.0, 1.0, 2.0], "Axis of step 0 is wrong")
+            self.assertEqual(list(raw.get_axis(1)), [0.0, 1.0, 2.0], "Axis of step 1 is wrong")
+            self.assertEqual(list(raw.get_trace("V(out)").get_wave(0)), [1.0, 2.0, 3.0], "Wave of step 0 is wrong")
+            self.assertEqual(list(raw.get_trace("V(out)").get_wave(1)), [4.0, 5.0, 6.0], "Wave of step 1 is wrong")
+
     def _testframe(self, type: str, func):
         for simulator in testset:
             dialect = None
@@ -540,6 +586,24 @@ class RawReader_Test(unittest.TestCase):
         for trace in (raw.axis, raw.get_trace("V(out)")):
             for step in raw.get_steps():
                 self.assertEqual(trace.get_len(step), len(trace.get_wave(step)))
+
+    def test_export_keeps_axis(self):
+        """export() must not replace an axis that is already loaded. LTspice stores some of the time points with a
+        negative sign, and only the Axis class corrects that."""
+        # Normal access and fast access binary files. Both are 5ms simulations with 21 points.
+        for file in ("tran_ltspice.bin.raw", "tran_ltspice.fast.bin.raw"):
+            for traces_to_read in (None, "time", "*"):
+                raw = RawRead(test_dir + file, traces_to_read=traces_to_read)
+                for export_nr in (1, 2):
+                    with self.subTest(file=file, traces_to_read=traces_to_read, export_nr=export_nr):
+                        time = raw.export()["time"]
+                        self.assertEqual(21, len(time))
+                        self.assertEqual(0, time[0])
+                        self.assertAlmostEqual(5e-3, time[-1], 12)
+                        self.assertTrue((time[1:] > time[:-1]).all(), "time always increases")
+                        self.assertIsInstance(raw.get_trace("time"), Axis)
+                        self.assertTrue((raw.get_axis() == time).all(), "get_axis() has the same data")
+                        self.assertEqual(21, raw.get_len())
 
     def test_rawreaders_ac(self):
         # All AC tests use the same circuit as source, and the same simulation configuration

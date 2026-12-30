@@ -291,6 +291,34 @@ class SpiceEditor_Test(unittest.TestCase):
         
 
 
+    def test_line_continuation(self):
+        """A line break followed by a '+' separates tokens, whether or not there is a space after the '+'"""
+        for plus in ('+', '+ '):
+            with self.subTest(plus=plus):
+                netlist = temp_dir + 'test_line_continuation.net'
+                with open(netlist, 'w') as f:
+                    f.write("* Line continuations\n"
+                            f"R1 in out\n{plus}10k\n"
+                            f"M1 out in 0 0 NMOD\n{plus}W=10u\n{plus}L=1u\n"
+                            f".MODEL NMOD NMOS\n{plus}KP=1e-4\n{plus}VTO=1.7\n"
+                            f".param a=1\n{plus}b=2\n"
+                            f".tran 0\n{plus}10m\n"
+                            ".end\n")
+                edt = spicelib.SpiceEditor(netlist)
+                self.assertEqual('10k', edt.get_component_value('R1'))
+                self.assertEqual('NMOD', edt.get_component_value('M1'))
+                self.assertAlmostEqual(10e-6, edt['M1'].params['W'], 12)
+                self.assertAlmostEqual(1e-6, edt['M1'].params['L'], 12)
+                self.assertEqual(['A', 'B'], edt.get_all_parameter_names())
+                buffer = io.StringIO()
+                edt.save_netlist(buffer)
+                self.assertEqual(["R1 in out 10k",
+                                  "M1 out in 0 0 NMOD W=10u L=1u",
+                                  ".MODEL NMOD NMOS KP=1e-4 VTO=1.7",
+                                  ".param a=1 b=2",
+                                  ".tran 0 10m",
+                                  ".end"], buffer.getvalue().splitlines()[1:])
+
     def equalFiles(self, file1, file2):
         with open(file1) as f1:
             lines1 = f1.readlines()
@@ -320,6 +348,10 @@ class SpiceEditor_Test(unittest.TestCase):
         check_value(self, regex_r, "Rq N1 N2 10K6", 10600)
         check_value(self, regex_r, "Rq N1 N2 11Meg", 11E6)
         check_value(self, regex_r, "Rq N1 N2 10Meg5", 10.5e6)
+        check_value(self, regex_r, "Rq N1 N2 11meg", 11E6)
+        check_value(self, regex_r, "Rq N1 N2 11MEG", 11E6)
+        check_value(self, regex_r, "Rq N1 N2 10meg5", 10.5e6)
+        check_value(self, regex_r, "Rq N1 N2 11m", 11E-3)
         check_value(self, regex_r, "Rq N1 N2 {param1 + Param2}", "{param1 + Param2}")
 
     def test_capacitors(self):

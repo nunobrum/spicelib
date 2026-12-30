@@ -353,8 +353,6 @@ class PlotData(PlotInterface):
                 # This is the axis trace
                 self._axis = Axis(trace_info.name, trace_info.var_type, self._nPoints,
                                   inv_dtype_map[trace_info.dtype], trace_data)
-                if self._steps is not None:
-                    self._axis.set_steps(self._steps)
                 self._read_traces[trace_info.name] = self._axis
             else:
                 # Create trace object
@@ -393,6 +391,9 @@ class PlotData(PlotInterface):
                 else:
                     self._read_traces[var.name].data[point] = float(value)
                 var_index += 1
+        # Steps can only be located once the axis data has been read
+        if self._axis is not None and self._steps is not None:
+            self._axis.set_steps(self._steps)
         # Remaining empty lines if exist are ignored
         while True:
             cursor = raw_file.tell()
@@ -596,8 +597,11 @@ class PlotData(PlotInterface):
 
     def read_trace_data(self, list_of_traces: list[str]):
         """
-        Reads the trace data from the binary section of the RAW file.
+        Reads the trace data from the binary section of the RAW file. The axis is only read once.
         """
+        if self._axis is not None:
+            # Reading the axis again would replace the Axis object with a plain trace
+            list_of_traces = [name for name in list_of_traces if name != self._trace_info[0].name]
         with open(self._raw_filename, 'rb') as raw_file:
 
             if self._raw_type == "binary:":
