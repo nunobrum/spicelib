@@ -1133,6 +1133,15 @@ For support and improvement requests please open an Issue
 in [GitHub spicelib issues](https://github.com/nunobrum/spicelib/issues)
 
 ## History
+* Version 1.6.6
+  * Read lowercase 'meg' as mega, not milli (PR #335)
+  * Fixing problem with a second export (PR #336)
+  * Read LTspice text exports without steps in LTSpiceExport (PR #337⁠)
+  * Bug Fix: Preserve the requested point count and endpoints in sweep_n (PR #339⁠)
+  * Bug Fix: Interpolate trace values on descending DC sweeps (PR #342⁠)
+  * Bug Fix: Keep tokens apart when joining continuation lines (PR #345⁠)
+  * Bug Fix: Fix reading ASCII RAW files with stepped data (PR #344⁠)
+  * Bug Fix: Return the correct length of one step on TraceRead.get_len()(PR #341⁠)
 * Version 1.6.5
   * Fixing problem with .SUBCKT naming (PR #329)
   * Fixing issue #330 - RawRead.get_axis() raises RuntimeError on binary RAW files in lazy mode (traces_to_read=None) (and PR #330)
