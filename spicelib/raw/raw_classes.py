@@ -200,17 +200,20 @@ class Axis(DataSet):
         else:
             timex = self.get_wave(step)
         descending = len(timex) > 1 and timex[-1] < timex[0]
-        for i, x in enumerate(timex):
-            if x == t:
-                return i
-            elif (x < t if descending else x > t):
-                # Needs to interpolate the data
-                if i == 0:
-                    raise IndexError("Position precedes the start of the sweep")
-                frac = (t - timex[i - 1]) / (timex[i] - timex[i - 1])
-                return i - 1 + frac
-        else:
+        values = np.asarray(timex)
+        search_values = -values if descending else values
+        search_value = -t if descending else t
+        i = int(np.searchsorted(search_values, search_value, side='left'))
+
+        if i < len(values) and values[i] == t:
+            return i
+        if i == 0:
+            raise IndexError("Position precedes the start of the sweep")
+        if i == len(values):
             raise IndexError("Position exceeds the end of the sweep")
+
+        frac = (t - values[i - 1]) / (values[i] - values[i - 1])
+        return i - 1 + frac
 
     def get_len(self, step: int = 0) -> int:
         """

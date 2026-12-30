@@ -426,6 +426,19 @@ class RawReader_Test(unittest.TestCase):
         self.assertEqual(axis.step_offsets, [0, 3])
         self.assertEqual(axis.step_info, [{"run": 1}, {"run": 2}])
 
+    def test_get_position_interpolates_in_axis_order(self):
+        ascending = Axis("V1", "voltage", 4, data=[0.0, 1.0, 3.0, 6.0])
+        descending = Axis("V1", "voltage", 4, data=[6.0, 3.0, 1.0, 0.0])
+
+        self.assertEqual(ascending.get_position(2.0), 1.5)
+        self.assertEqual(descending.get_position(2.0), 1.5)
+        self.assertEqual(ascending.get_position(3.0), 2)
+        self.assertEqual(descending.get_position(3.0), 1)
+        with self.assertRaises(IndexError):
+            ascending.get_position(-1.0)
+        with self.assertRaises(IndexError):
+            descending.get_position(7.0)
+
     def test_ascii_stepped_raw(self):
         """ASCII RAW file with stepped data: the steps can only be located after the axis data is read"""
         RAW = """Title: * repro
