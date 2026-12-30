@@ -36,7 +36,7 @@ jobs:
       - name: Test sweep_iterators.py
         if: always()
         run: |
-          python ./unittests/sweep_iterators_unittest.py
+          python ./unittests/test_sweep_iterators.py
       - name: Test Fast Worst Case
         if: always()
         run: |
