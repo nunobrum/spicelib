@@ -575,11 +575,16 @@ class PlotData(PlotInterface):
         local_vars.update({name: scan_eng(value) for name, value in self._spice_params.items()})
         self.read_trace_data(used_vars)
         local_vars.update({namify(name): self._read_traces[name].data for name in used_vars})
-        try:
-            trace.data = eval(formula, local_vars)
-        except Exception as err:
-            raise RuntimeError(f'Error computing alias "{alias}" with formula "{formula}"') from err
-        return trace
+        accept_code_injection_risk = os.environ.get('SPICELIB_ACCEPT_ALIAS_RISK', 'False').lower() in ('true', '1', 'yes')
+        if accept_code_injection_risk:
+            try:
+                trace.data = eval(formula, local_vars)
+            except Exception as err:
+                raise RuntimeError(f'Error computing alias "{alias}" with formula "{formula}"') from err
+            return trace
+        else:
+            raise RuntimeError(f'Computing alias "{alias}" with formula "{formula}" can be dangerous.\n'
+                               f'Set the environment variable SPICELIB_ACCEPT_ALIAS_RISK to True to accept the risk and compute the alias.')
 
     @staticmethod
     def _read_bytes_from_file(raw_file: io.BufferedReader, num_bytes: int) -> bytes:

@@ -647,6 +647,13 @@ my_sub["C1"].params = dict(Rser=1)
 The example below reads the data from a Spice Simulation called
 "TRAN - STEP.raw" and displays all steps of the "I(R1)" trace in a matplotlib plot
 
+Note: When aliases are used in the spice netlist, these are now evaluated with a eval() function that can be
+dangerous because a malicious user could use this to execute arbitrary code. This is a known security risk, and should 
+be used with caution.
+Set the environment variable SPICELIB_ACCEPT_ALIAS_RISK to True to accept the risk and compute the alias.
+os.environ['SPICELIB_ACCEPT_ALIAS_RISK'] = 'True'
+
+
  ```python
 from spicelib import RawRead
 
@@ -1134,6 +1141,9 @@ in [GitHub spicelib issues](https://github.com/nunobrum/spicelib/issues)
 
 ## History
 * Version 1.6.6
+  * Protecting against a code injection vulnerability in the eval() function used in the qsch parser
+    See https://github.com/nunobrum/spicelib/security/advisories/GHSA-2x85-3pjc-7c9w
+    Thanks to @amir-benamor for reporting this issue.
   * Read lowercase 'meg' as mega, not milli (PR #335)
   * Fixing problem with a second export (PR #336)
   * Read LTspice text exports without steps in LTSpiceExport (PR #337)

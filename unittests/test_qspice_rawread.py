@@ -63,6 +63,9 @@ skip_qspice_editor_tests = not has_qspice
 test_dir = '../examples/testfiles/' if os.path.abspath(os.curdir).endswith('unittests') else './examples/testfiles/'
 # test_dir = os.path.abspath(test_dir)
 print("test_dir", test_dir)
+
+# set the environment variable SPICELIB_ACCEPT_ALIAS_RISK to True to accept the risk and compute the alias.
+os.environ['SPICELIB_ACCEPT_ALIAS_RISK'] = 'True'
 # ------------------------------------------------------------------------------
 
 
