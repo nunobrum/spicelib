@@ -254,6 +254,44 @@ class TestRawWrite(unittest.TestCase):
         LW.save(temp_dir + "PI_filter_rewritten_fast.raw")
         self.equal_raw_files(golden_dir + "PI_filter_rewritten_fast.raw", temp_dir + "PI_filter_rewritten_fast.raw")
 
+    def test_read_again(self):
+        """The values, the types and the flags are right after writing and reading"""
+        freq = np.logspace(0, 3, 31)
+        time = np.linspace(0, 1e-3, 50)
+        volts = np.linspace(0, 5, 11)
+        cases = [  # axis, values of the traces, type of the second trace, flags, relative accuracy
+            (Trace('frequency', freq, numerical_type='complex'), 1 / (1 + 1j * freq / 100), 'complex', ['complex'], 1e-15),
+            (Trace('time', time), np.sin(2e4 * time), 'real', ['real'], 1e-6),
+            (Trace('time', time), np.sin(2e4 * time), 'double', ['real', 'double'], 1e-15),
+            (Trace('v1', volts), volts / 2, 'real', ['real'], 1e-6),
+        ]
+        for axis, values, numerical_type, flags, accuracy in cases:
+            for fastaccess in (True, False):
+                with self.subTest(axis=axis.name, type=numerical_type, fastaccess=fastaccess), \
+                        tempfile.TemporaryDirectory() as directory:
+                    LW = RawWrite(fastacces=fastaccess)
+                    LW.add_trace(axis)
+                    LW.add_trace(Trace('V(in)', values))  # the default type before and after the other type
+                    LW.add_trace(Trace('V(out)', values / 2, numerical_type=numerical_type))
+                    LW.add_trace(Trace('V(ref)', values / 3))
+                    path = os.path.join(directory, "read_again.raw")
+                    LW.save(path)
+                    LR = RawRead(path)
+                    np.testing.assert_allclose(LR.get_trace(0).get_wave(), axis.data, rtol=1e-15)
+                    for name, factor, rtol in (('V(in)', 1, 1e-6), ('V(out)', 2, accuracy), ('V(ref)', 3, 1e-6)):
+                        trace = LR.get_trace(name)
+                        np.testing.assert_allclose(trace.get_wave() * factor, values, rtol=rtol)
+                        self.assertEqual(trace.numerical_type, numerical_type)  # one type for all traces of a file
+                    # LTspice has no fast access for complex data
+                    fast_flag = ['fastaccess'] if fastaccess and numerical_type != 'complex' else []
+                    self.assertEqual(LR.get_raw_property('Flags').split(), flags + fast_flag)
+
+    def test_complex_trace_needs_a_complex_axis(self):
+        LW = RawWrite(plot_name='AC Analysis')
+        LW.add_trace(Trace('frequency', np.logspace(0, 3, 4), numerical_type='double'))
+        with self.assertRaises(ValueError):
+            LW.add_trace(Trace('V(out)', np.ones(4) * 1j, numerical_type='complex'))
+
     def test_write_tran(self):
         LR = RawRead(testfiles_dir + "TRAN - STEP.raw")
         LW = RawWrite()
