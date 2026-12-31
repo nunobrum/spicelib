@@ -422,8 +422,79 @@ class SpiceEditor_Test(unittest.TestCase):
                 with self.subTest(name=name):
                     self.assertIsNone(SpiceCircuit.find_subckt_in_lib(str(library), name))
 
+    def test_subcircuit_names(self):
+        """Names of sub-circuits can start with a digit and have a '-', '+' or '/'"""
+        netlist = temp_dir + 'test_subcircuit_names.net'
+        library = temp_dir + 'test_subcircuit_names.lib'
+        for name in ("AD8220", "4N25", "750031160", "ADA4084-2", "LM741/NS", "WE-FLEX+_ETD29_749197101"):
+            subcircuit = f".subckt {name} 1 2\nR1 1 2 10k\n.ends {name}\n"
+            with open(library, 'w') as f:
+                f.write("* Library\n" + subcircuit)
+            for definition in (subcircuit, ".lib test_subcircuit_names.lib\n"):
+                for used_name in (name, name.lower()):
+                    with self.subTest(used_name=used_name, definition=definition):
+                        with open(netlist, 'w') as f:
+                            f.write(f"* Names of sub-circuits\nX1 in out {used_name}\nR2 in out 1k\n{definition}.end\n")
+                        edt = spicelib.SpiceEditor(netlist)
+                        self.assertEqual('1k', edt.get_component_value('R2'))
+                        self.assertEqual('10k', edt.get_component_value('X1:R1'))
+                        edt.set_component_value('X1:R1', '20k')
+                        buffer = io.StringIO()
+                        edt.save_netlist(buffer)
+                        lines = buffer.getvalue().splitlines()
+                        self.assertIn(f"X1 in out {used_name}_X1", lines)
+                        self.assertIn(f".subckt {used_name}_X1 1 2", lines)
+                        self.assertIn("R1 1 2 20k", lines)
+                        edt.set_component_value('X1', used_name)  # use the original sub-circuit again
+                        self.assertEqual('10k', edt.get_component_value('X1:R1'))
+
+    def test_subcircuit_names_are_no_numbers(self):
+        """74HC00 and 74HC04 are not the same, although both start with 74"""
+        netlist = temp_dir + 'test_subcircuit_numbers.net'
+        with open(netlist, 'w') as f:
+            f.write("* 74HC\nX1 a y 74HC04\nX2 a b y 74HC00\nX3 a y 74HC14\n"
+                    ".subckt 74HC00 1 2 3\nR1 1 3 100\n.ends 74HC00\n"
+                    ".subckt 74HC04 1 2\nR1 1 2 104\n.ends 74HC04\n"
+                    ".subckt 74HC14(1 2)\nR1 1 2 114\n.ends 74HC14\n.end\n")
+        edt = spicelib.SpiceEditor(netlist)
+        self.assertEqual(["104", "100", "114"], [edt.get_component_value(name) for name in ("X1:R1", "X2:R1", "X3:R1")])
+        self.assertIsInstance(edt["X1"].value, str)
+
+    def test_end_of_subcircuit_name(self):
+        """The name in the .SUBCKT line ends before a '(', ',' or ';', too"""
+        netlist = temp_dir + 'test_end_of_subcircuit_name.net'
+        library = temp_dir + 'test_end_of_subcircuit_name.lib'
+        for definition in ("SUB 1 2", "SUB(1 2)", "SUB, 1, 2", "SUB;comment\n+ 1 2"):
+            subcircuit = f".subckt {definition}\nR1 1 2 10k\n.ends SUB\n"
+            with open(library, 'w') as f:
+                f.write("* Library\n*SUBCKT SUB(1 2)\n" + subcircuit)
+            for source in (subcircuit, ".lib test_end_of_subcircuit_name.lib\n"):
+                with self.subTest(definition=definition, source=source):
+                    with open(netlist, 'w') as f:
+                        f.write(f"* End of the name\nX1 in out SUB\n{source}.end\n")
+                    self.assertEqual('10k', spicelib.SpiceEditor(netlist).get_component_value('X1:R1'))
+
+    def test_substrate_node(self):
+        """The substrate node of a transistor can be in brackets, as in 4N25.sub and in QSPICE netlists"""
+        for line, nodes in (("Q1 3 5 4 [4] NP", ["3", "5", "4", "[4]"]), ("Q1 3 5 4 [0] NP NPN", ["3", "5", "4", "[0]"]),
+                            ("Q1 3 5 4 [4] NP 2 off", ["3", "5", "4", "[4]"]),
+                            ("Q1 3 5 4 6 NP", ["3", "5", "4", "6"]), ("Q1 3 5 4 NP", ["3", "5", "4"])):
+            for params in ("", " TEMP=20"):
+                with self.subTest(line=line + params):
+                    netlist = temp_dir + 'test_substrate_node.net'
+                    with open(netlist, 'w') as f:
+                        f.write("* Substrate node\n" + line + params + "\n.model NP NPN\n.end\n")
+                    edt = spicelib.SpiceEditor(netlist)
+                    self.assertEqual(("NP", nodes), (edt.get_component_value("Q1"), edt.get_component_nodes("Q1")))
+                    edt.set_component_parameters("Q1", TEMP=25)
+                    buffer = io.StringIO()
+                    edt.save_netlist(buffer)
+                    self.assertIn(line + " TEMP=25", buffer.getvalue().splitlines())
+
     def test_subcircuits(self):
         regex_x = component_replace_regexs['X']
+        self.assertIsNone(regex_x.match('X1 in out SUB + A=1'), "A single + is not a name")
+        check_value(self, regex_x, 'X2 OUT IN X2•mycomp P=2', 'X2•mycomp', "Name of an embedded sub-circuit in QSPICE")
         self.assertIsNone(regex_x.match('R1 N1 N2 10k'), "Invalid prefix")
         self.assertEqual('SUB1', regex_x.match('X12 N1 N2 N3 SUB1').group('value'), "Tested Subcircuit Value")
         self.assertEqual('SUB1', regex_x.match('X12 N1 N2 N3 N4 SUB1 x=123 y=4u').group('value'), "Tested Subcircuit Value")

@@ -53,8 +53,8 @@ SPICE_DOT_INSTRUCTIONS = (
     '.WAVE',  # Write Selected Nodes to a .Wav File
 
 )
-SUBCKT_CLAUSE_FIND = r"^.SUBCKT\s+"
-subckt_regex = re.compile(r"^.SUBCKT\s+(?P<name>[\w\.]+)", re.IGNORECASE)
+SUBCKT_CLAUSE_FIND = r"^\.SUBCKT\s+"
+subckt_regex = re.compile(r"^\.SUBCKT\s+(?P<name>[^\s(,;]+)", re.IGNORECASE)
 lib_inc_regex = re.compile(
     r"^\.(LIB|INC(LUDE)?)\s+(?P<filename>.+?)\s*(?:[;*].*)?$",
     re.IGNORECASE
@@ -116,8 +116,9 @@ END_LINE_TERM = '\n'  #: This controls the end of line terminator used
 # Optional comment at end of line. Will consume trailing spaces and is to be used on all lines.
 COMMENT_RGX = r"(?:\s+;.*)?\\?\s*$"
 
-# Potential model name, probably needs expanding. Will require a leading space
-MODEL_OR_VALUE_RGX = r"\s+(?P<value>[\w\.\-\{\}]+)"
+# Potential model name, probably needs expanding. Will require a leading space. A single + is not a name.
+# The • is for qspice
+MODEL_OR_VALUE_RGX = r"\s+(?P<value>[\w\.\-\{\}][\w\.\-+/•\{\}]*)"
 
 # the rest of the line. Cannot be used with PARAM.
 # Includes the comment regex and will expect to finish the line.
@@ -216,7 +217,10 @@ REPLACE_REGEXS : Dict[str, str] = {
     'P': PREFIX_AND_NODES_RGX("P", 2, 99) + MODEL_OR_VALUE_RGX + PARAM_RGX,  # Coupled Multiconductor Line (ngspice) or Port Device (xyce)
     # Qxxx nc nb ne <ns> <tj> mname <area=val> <areac=val> ...
     # Qxxx Collector Base Emitter [Substrate Node] model [area] [off] [IC=<Vbe, Vce>] [temp=<T>]
-    'Q': PREFIX_AND_NODES_RGX("Q", 3, 5) + MODEL_OR_VALUE_RGX + PARAM_RGX,  # Bipolar
+    # Bipolar. The substrate node can be in brackets, then it is the last node and words without a "=" can follow
+    # the model: Q1 c b e [s] model [NPN] [area] [off]
+    'Q': r"^(?P<designator>Q§?\w+)(?P<nodes>(?:\s+[\w+\./¥«»-]+){3}(?:(\s+\[[^\s\]]+\])|(?:\s+[\w+\./¥«»-]+){0,2}))"
+         + MODEL_OR_VALUE_RGX + r"(?(3)(?:\s+[^\s=;]+)*)" + PARAM_RGX,
     # Rxxx n1 n2 <value> [tc=tc1, tc2, ...] [temp=<value>] ...
     # Rxxx n+ n- <value> <mname> <l=length> <w=width> ...
     # Rxxx n+ n- R = 'expression' <tc1=value> <tc2=value> <noisy=0> ...
