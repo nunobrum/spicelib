@@ -33,6 +33,12 @@ import math
 import operator
 import numpy as np
 
+import math
+
+def cbrt(x):
+    if hasattr(math, "cbrt"):
+        return math.cbrt(x)
+    return math.copysign(abs(x) ** (1.0 / 3.0), x)
 
 class SafeEvalError(ValueError):
     """Raised when an expression contains unsupported operations."""
@@ -93,7 +99,7 @@ FUNCTIONS = {
 
     # Powers and logarithms
     "sqrt": math.sqrt,
-    "cbrt": math.cbrt,
+    "cbrt": cbrt,
     "exp": math.exp,
     "exp2": math.exp2,
     "expm1": math.expm1,
