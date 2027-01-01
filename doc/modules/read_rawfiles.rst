@@ -36,13 +36,6 @@ Now that you have lists with the times and corresponding values, you can plot th
 
 Note that all the data will be returned as numpy arrays.
 
-WARNING
-When aliases are used in the spice netlist, these are now evaluated with a eval() function that can be
-dangerous because a malicious user could use this to execute arbitrary code. This is a known security risk, and should
-be used with caution.
-Set the environment variable SPICELIB_ACCEPT_ALIAS_RISK to True to accept the risk and compute the alias.
-os.environ['SPICELIB_ACCEPT_ALIAS_RISK'] = 'True'
-
 Multiple result sets/plots in one RAW file
 ------------------------------------------
 

@@ -33,9 +33,6 @@
 """
 
 import os  # platform independent paths
-
-# set the environment variable SPICELIB_ACCEPT_ALIAS_RISK to True to accept the risk and compute the alias.
-os.environ['SPICELIB_ACCEPT_ALIAS_RISK'] = 'True'
 # ------------------------------------------------------------------------------
 # Python Libs
 import sys  # python path handling
