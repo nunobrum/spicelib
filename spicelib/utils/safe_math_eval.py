@@ -33,8 +33,6 @@ import math
 import operator
 import numpy as np
 
-import math
-
 def cbrt(x):
     if hasattr(math, "cbrt"):
         return math.cbrt(x)
@@ -101,7 +99,6 @@ FUNCTIONS = {
     "sqrt": math.sqrt,
     "cbrt": cbrt,
     "exp": math.exp,
-    "exp2": math.exp2,
     "expm1": math.expm1,
     "log": math.log,
     "log10": math.log10,
