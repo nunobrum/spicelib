@@ -1,6 +1,6 @@
 # README <!-- omit in toc -->
 
-_current version: 1.6.5_
+_current version: 1.6.6_
 
 *spicelib* is a toolchain of python utilities design to interact with spice simulators, as for example:
 
