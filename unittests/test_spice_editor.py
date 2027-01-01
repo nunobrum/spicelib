@@ -319,6 +319,104 @@ class SpiceEditor_Test(unittest.TestCase):
                                   ".tran 0 10m",
                                   ".end"], buffer.getvalue().splitlines()[1:])
 
+    def _saved_lines(self, edt):
+        buffer = io.StringIO()
+        edt.save_netlist(buffer)
+        return buffer.getvalue().splitlines()
+
+    def _write_netlist(self, name, lines):
+        with open(temp_dir + name, 'w', encoding='utf-8') as f:
+            f.write("\n".join(lines) + "\n")
+        return temp_dir + name
+
+    def test_save_unchanged_netlist(self):
+        """Saving gives the same lines again, and the other components can be changed"""
+        for block in (["r1 a 0 1k"],  # lower case
+                      ["K L1 L2 1"],  # no number in the name
+                      ["V2 a 0 PWL(0 0", "+ 1m 1", "++1m 0)"],
+                      ["B1 a 0 V={V(in)", "+ *2}"],
+                      ["EPSRR+ a 0 b 0 1"],  # this line can't be read
+                      [".machine", ".state A 0", ".state B 1", ".rule A B V(in)>0.5", ".endmachine"],
+                      [".if (x==1)", "R8 in 0 5k", ".endif"],
+                      [".lib tt", ".param vth=0.4", ".endl tt"],
+                      [".subckt INNER 1 2", "R7 1 2 7k", ".endss"]):  # as in APXH2R5ARA221MF61G.lib
+            lines = ["* Netlist", "V1 in 0 1", "L1 a 0 1u", "L2 b 0 1u", "X1 in 0 SUB"] + block
+            lines += ["R9 in 0 1k", ".subckt SUB 1 2"] + block + ["R2 1 2 2k", ".ends SUB", ".tran 1", ".end"]
+            with self.subTest(block=block):
+                edt = spicelib.SpiceEditor(self._write_netlist('test_save.net', lines))
+                self.assertIn("R9", edt.get_components())
+                self.assertEqual(lines, self._saved_lines(edt))
+                edt.set_component_value("R9", "3k")
+                edt.set_component_value("X1:R2", "4k")
+                copy = [".subckt SUB_X1 1 2"] + block + ["R2 1 2 4k", ".ENDS SUB_X1"]
+                expected = [{"X1 in 0 SUB": "X1 in 0 SUB_X1", "R9 in 0 1k": "R9 in 0 3k"}.get(line, line) for line in lines]
+                self.assertEqual(expected[:-1] + copy + expected[-1:],
+                                 [line for line in self._saved_lines(edt) if not line.startswith("*****")])
+
+    def test_lower_case_and_one_letter_names(self):
+        edt = spicelib.SpiceEditor(self._write_netlist('test_lower_case.net', [
+            "* Lower case", "v1 in 0 1", "x1 in b sub", "l1 a 0 10u", "l2 b 0 10u", "K l1 l2 1", "r1 b 0 1k", "r§2 b 0 1k", "Q a b 0 NPN",
+            ".subckt sub 1 2", "r1 1 2 10k", ".ends sub", ".end"]))
+        self.assertEqual(['V1', 'X1', 'L1', 'L2', 'K', 'R1', 'R2', 'Q'], edt.get_components())
+        self.assertEqual('NPN', edt.get_component_value('Q'))
+        self.assertIsNotNone(component_replace_regexs['×'].match("× «a b c d» 1=2"))
+        self.assertIn('b', edt.get_all_nodes())
+        for name, value in (('r1', '2k'), ('K', '0.9'), ('x1:r1', '20k')):
+            edt.set_component_value(name, value)
+            self.assertEqual(value, edt.get_component_value(name.upper()))
+        edt['L2'].reference = 'l3'
+        for line in ("r1 b 0 2k", "K l1 l2 0.9", "x1 in b sub_X1", "r1 1 2 20k", "l3 b 0 10u"):
+            self.assertIn(line, self._saved_lines(edt))
+
+    def test_component_over_several_lines(self):
+        """The + at the start of a continuation line is not part of the value"""
+        lines = ["* Several lines", "V1 in 0 PWL(0 0", "* up", "+ 1m 1", "++1m 0)", "B1 a 0 V={V(in)", "+ *2}",
+                 "R1 a 0 1k ; load", "  + tc=1", ".end"]
+        edt = spicelib.SpiceEditor(self._write_netlist('test_several_lines.net', lines))
+        self.assertEqual("PWL(0 0 1m 1 +1m 0)", edt.get_component_value('V1'))
+        self.assertEqual("V={V(in) *2}", edt.get_component_value('B1'))
+        self.assertEqual(['in', '0', 'a'], edt.get_all_nodes())
+        edt.set_component_parameters('V1', Rser=1)
+        edt.set_component_value('R1', '2k')
+        self.assertEqual(["V1 in 0 PWL(0 0 1m 1 +1m 0) Rser=1"] + lines[5:7] + ["R1 a 0 2k tc=1", ".end"], self._saved_lines(edt)[1:])
+
+    def test_change_component_with_tabs(self):
+        """The new text is at the right position, also if a space is added next to a tab"""
+        edt = spicelib.SpiceEditor(self._write_netlist('test_tabs.net', [
+            "* Tabs", "R1\ta\tb\t10k", "C1\ta\tb\t10p\tic=1", "D1\ta\tb\tDX", "R§2\ta\tb\t1k\ttc=1", ".end"]))
+        edt.set_component_value('R1', '2k')
+        edt.set_component_value('C1', '2p')
+        edt.set_component_parameters('C1', ic=3)
+        edt['D1'].reference = 'D9'
+        edt['R2'].value = '5'
+        edt['R2'].reference = 'R9'
+        self.assertEqual([["R1", "a", "b", "2k"], ["C1", "a", "b", "2p", "ic=3"], ["D9", "a", "b", "DX"],
+                          ["R§9", "a", "b", "5", "tc=1"], [".end"]], [line.split() for line in self._saved_lines(edt)[1:]])
+
+    def test_component_that_cannot_be_read(self):
+        """Only the access to this component raises an error"""
+        self._write_netlist('not_read.lib', ["* Library", ".subckt LIBSUB 1 2", "R1 1 2 1k", "1 2 3", ".ends LIBSUB"])
+        lines = ["* Not read", "EPSRR+ a 0 b 0 1", "XD a b SUBX params: C4={C4}R1={R1}", "R2 a 0 1k", "X1 a 0 SUB", "X2 a 0 LIBSUB",
+                 ".subckt SUB 1 2", "VOS- 1 2 5", ".ends SUB", ".lib not_read.lib", ".end"]
+        edt = spicelib.SpiceEditor(self._write_netlist('test_not_read.net', lines))
+        self.assertEqual(["EPSRR+", "XD", "R2", "X1", "X2"], edt.get_components())
+        syntax_error = spicelib.editor.editor_errors.UnrecognizedSyntaxError
+        for name, error in (("EPSRR+", syntax_error), ("XD", ValueError), ("X1:VOS-", syntax_error), ("X2:R1", SyntaxError)):
+            for _ in range(2):  # the second time it is the same
+                with self.assertRaises(error):
+                    edt.get_component_value(name)
+                with self.assertRaises(error):
+                    edt.set_component_value(name, "2")
+        edt.remove_component("XD")
+        self.assertEqual(lines[:2] + lines[3:], self._saved_lines(edt))
+        edt["EPSRR+"].reference = "E1"
+        with self.assertRaises(syntax_error):  # the new name can't be saved
+            self._saved_lines(edt)
+        edt.reset_netlist()
+        with self.assertRaises(syntax_error):
+            edt["EPSRR+"].ports = ["x", "0", "b", "0"]
+            self._saved_lines(edt)
+
     def equalFiles(self, file1, file2):
         with open(file1) as f1:
             lines1 = f1.readlines()
