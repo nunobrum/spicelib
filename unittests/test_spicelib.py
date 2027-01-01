@@ -103,6 +103,17 @@ class test_spicelib(unittest.TestCase):
         self._delete_temp_files()
         print("Completed test_spicelib")
 
+    @unittest.skipIf(sys.platform == "win32", "Only for simulators under wine")
+    def test_library_path_under_wine(self):
+        """The library must be found under the user of the wine bottle, which is 'crossover' for LTspice 26 on macOS"""
+        lib = "AppData/Local/LTspice/lib"
+        for user in (os.path.expandvars("${USER}"), "crossover"):
+            with self.subTest(user=user), tempfile.TemporaryDirectory() as bottle:
+                expected = f"{bottle}/drive_c/users/{user}/{lib}"
+                os.makedirs(expected)
+                exe = f"{bottle}/drive_c/Program Files/ADI/LTspice/LTspice.exe"
+                self.assertEqual(expected, ltspice_simulator.expand_and_check_local_dir("~/" + lib, exe))
+
     @unittest.skipIf(skip_ltspice_tests, "Skip if not in windows environment")
     def test_batch_test(self):
         """

@@ -281,8 +281,9 @@ there. It is also possible to open a .asc file and to generate a spice netlist f
 
 The `LTspice` class tries to detect the correct path of the LTspice installation depending on the platform. On Linux
 it expects LTspice to be installed under wine. On macOS, it first looks for LTspice installed under wine, and when it
-cannot be found, it will look for native LTspice. The reason is that the command line interface of the native LTspice is
-severely limited.
+cannot be found, it will look for the LTspice app. Since version 26, that app is the Windows version with its own wine,
+and spicelib uses it as such. Open the app once before using it with spicelib, as that installs its files. Older versions
+of the app are native, and their command line interface is severely limited.
 
 If you use LTspice, please make sure that you have installed the libraries via Settings: `Operation`
 tab, `Model Update` button.
@@ -554,8 +555,8 @@ AscEditor has some limitations and differences in regard to SpiceEditor.
   components), you may address the parameter individually (see the voltage source example above).
 
 Resumed, it is better to use SpiceEditor than AscEditor, as it is more straightforward. On macOS, it is recommended to
-use LTspice under wine, or to export the netlist manually, as macOS's LTspice does not support automated export of
-netlists.
+use LTspice 26 or later, or LTspice under wine, or to export the netlist manually, as the older native versions do not
+support automated export of netlists.
 
 #### Hierarchical circuits: reading and editing
 
