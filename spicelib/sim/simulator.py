@@ -150,7 +150,10 @@ class Simulator(ABC):
         if not exe:
             return ""
         if sys.platform == 'darwin':
-            if "wine" in exe:
+            if ".app/Contents/SharedSupport/ltspice/" in exe:
+                # The wine that comes with LTspice 26 shows the name of the simulator
+                return "LTspice"
+            elif "wine" in exe:
                 # For MacOS wine, there will be no process called "wine". Use "wine-preloader"
                 return "wine-preloader"
             else:
@@ -256,7 +259,10 @@ class Simulator(ABC):
                 # normally also "~/Documents" under the host OS. But this is not always the case, and not for all directories. 
                 # The user can have modified this, via for example a winetricks sandbox.
                 # Therefore, I make it an absolute path for Windows and do not try to optimise:
-                path = "C:/users/" + os.path.expandvars("${USER}" + path[1:])  
+                user = os.path.expandvars("${USER}")
+                if os.path.isdir(c_drive + "users/crossover"):
+                    user = "crossover"  # CrossOver, as used by LTspice 26 for macOS, always has this user name
+                path = "C:/users/" + user + path[1:]
                 # If I were to do this expansion under Windows, I should use ${USERNAME} but we're not in Windows here. 
                 # I also cannot use expanduser(), as that again would be for the wrong OS.
                 # All lowercase "users" is correct, as it is the default path for the user's home directory in wine.

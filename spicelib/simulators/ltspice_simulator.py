@@ -44,6 +44,10 @@ class LTspice(Simulator):
                             "C:/Program Files (x86)/LTC/LTspiceIV/scad3.exe"
                             ]
     
+    # macOS: where to look for the LTspice app, and the wine bottle that it uses since version 26.
+    _macos_app_paths = ["/Applications/LTspice.app", "~/Applications/LTspice.app"]
+    _macos_app_bottle = "~/Library/Application Support/LTspice/Bottles/ltspice"
+
     # the default lib paths, as used by get_default_library_paths
     _default_lib_paths = ["~/AppData/Local/LTspice/lib",
                           "~/Documents/LTspiceXVII/lib/",
@@ -58,7 +62,7 @@ class LTspice(Simulator):
     
     if sys.platform == "linux" or sys.platform == "darwin":
         # Linux: look for wine and ltspice under wine.
-        # MacOS: give preference to wine. If not found: look for native LTspice
+        # MacOS: give preference to wine. If not found: look for the LTspice app
         
         # Anything specified in environment variables?
         spice_folder = os.environ.get("LTSPICEFOLDER")
@@ -106,11 +110,23 @@ class LTspice(Simulator):
                     break
             else:
                 # The else block will not be executed if the loop is stopped by a break statement.
-                # in case of macOS, try the native LTspice as last resort
+                # in case of macOS, try the LTspice app as last resort
                 if sys.platform == "darwin":
-                    exe = '/Applications/LTspice.app/Contents/MacOS/LTspice'
-                    if os.path.exists(exe):
-                        spice_exe = [exe]
+                    # Since version 26, the app is the Windows version with its own wine. Call that wine directly, as the
+                    # launcher of the app fails on relative paths and spaces, and stops any LTspice that is already running.
+                    # Older versions are native.
+                    wine_exe = os.path.expanduser(_macos_app_bottle + "/drive_c/Program Files/ADI/LTspice/LTspice.exe")
+                    for app in _macos_app_paths:
+                        app = os.path.expanduser(app)
+                        wine_executable = app + "/Contents/SharedSupport/ltspice/bin/wine"
+                        exe = app + "/Contents/MacOS/LTspice"
+                        if os.path.exists(wine_executable) and os.path.exists(wine_exe):
+                            spice_exe = [wine_executable, "--bottle", "ltspice", "--wait-children", wine_exe]
+                            break
+                        elif os.path.exists(exe):
+                            spice_exe = [exe]
+                            break
+                    del app, wine_exe
                                 
     else:  # Windows (well, also aix, wasi, emscripten,... where it will fail.)
         for exe in _spice_exe_win_paths:
@@ -239,6 +255,25 @@ class LTspice(Simulator):
             raise ValueError(f"Invalid Switch '{switch}'")
 
     @classmethod
+    def _run_command(cls, command: list, timeout: float | None = None, **kwargs) -> int:
+        """Calls run_function(), and makes sure that LTspice 26 for macOS also stops on a timeout."""
+        try:
+            return run_function(command, timeout=timeout, **kwargs)
+        except subprocess.TimeoutExpired:
+            if sys.platform == "darwin" and ".app/Contents/SharedSupport/ltspice/" in cls.spice_exe[0]:
+                # Only the wine loader was stopped. LTspice itself runs detached from it, and would continue forever.
+                # Select on the arguments, to not stop other simulations or an open LTspice window.
+                import psutil
+                args = command[len(cls.spice_exe):]
+                for proc in psutil.process_iter():
+                    try:
+                        if proc.name() == "LTspice" and proc.cmdline()[1:len(args) + 1] == args:
+                            proc.kill()
+                    except psutil.Error:
+                        pass  # already gone, or not ours
+            raise
+
+    @classmethod
     def run(cls, netlist_file: str | Path, cmd_line_switches: list | None = None, timeout: float | None = None,
             stdout=None, stderr=None, cwd: str | Path | None = None, exe_log: bool = False) -> int:
         """Executes a LTspice simulation run.
@@ -297,9 +332,9 @@ class LTspice(Simulator):
         if exe_log:
             log_exe_file = netlist_file.with_suffix('.exe.log')            
             with open(log_exe_file, "w") as outfile:
-                error = run_function(cmd_run, timeout=timeout, stdout=outfile, stderr=subprocess.STDOUT, cwd=cwd)
+                error = cls._run_command(cmd_run, timeout=timeout, stdout=outfile, stderr=subprocess.STDOUT, cwd=cwd)
         else:        
-            error = run_function(cmd_run, timeout=timeout, stdout=stdout, stderr=stderr, cwd=cwd)
+            error = cls._run_command(cmd_run, timeout=timeout, stdout=stdout, stderr=stderr, cwd=cwd)
         return error
 
     @classmethod
@@ -350,9 +385,9 @@ class LTspice(Simulator):
         if exe_log:
             log_exe_file = circuit_file.with_suffix('.exe.log')            
             with open(log_exe_file, "w") as outfile:
-                error = run_function(cmd_netlist, timeout=timeout, stdout=outfile, stderr=subprocess.STDOUT, cwd=cwd)
+                error = cls._run_command(cmd_netlist, timeout=timeout, stdout=outfile, stderr=subprocess.STDOUT, cwd=cwd)
         else:
-            error = run_function(cmd_netlist, timeout=timeout, stdout=stdout, stderr=stderr, cwd=cwd)
+            error = cls._run_command(cmd_netlist, timeout=timeout, stdout=stdout, stderr=stderr, cwd=cwd)
 
         if error == 0:
             netlist = circuit_file.with_suffix('.net')

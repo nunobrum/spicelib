@@ -94,7 +94,8 @@ _logger = logging.getLogger("spicelib.SpiceEditor")
 
 def separate_lines(stream: io.StringIO) -> Generator[str, None, None]:
     """Iterator of spice lines from the stream, handling line continuations and comments.
-    When a line starts with a '+', it is considered a continuation of the previous line, and the '+' is removed.
+    When a line starts with a '+', it is considered a continuation of the previous line, and the '+' is removed. The
+    line break counts as white space, so a space is inserted if there is none around it.
     The { ( [ and their respective closing characters will be considered as part of the line, so that parameters
     like "key={value with spaces and carriage returns}" are correctly tokenized as a single line.
     Also, if there is a return inside tokens they are removed.
@@ -133,7 +134,10 @@ def separate_lines(stream: io.StringIO) -> Generator[str, None, None]:
             if not (braces_stack or in_quotes):
                 next_char = stream.read(1)
                 if next_char == '+':
-                    next_char = None  # line continuation, ignore the newline and the '+'
+                    # line continuation, ignore the newline and the '+', but keep the text on both sides separated
+                    next_char = stream.read(1)
+                    if current_line and not (current_line[-1].isspace() or next_char.isspace()):
+                        current_line += ' '
                 elif next_char == '\n' and char=='\r' or next_char == '\r' and char=='\n':
                     # This is a Windows style line break, we need to consume the next character as well
                     # Next iteration will trigger the end of line, so we just ignore it here
@@ -337,7 +341,7 @@ class SpiceCircuit(BaseSubCircuit):
         """
         for line in self.netlist:
             if isinstance(line, SpiceCircuit):
-                if line.name() == name:
+                if line.name().upper() == name.upper():
                     return line
             elif isinstance(line, IncludeFile):
                 # Searches inside the Include File
@@ -970,7 +974,7 @@ class SpiceCircuit(BaseSubCircuit):
         :meta private:
         """
         # 0. Setup things
-        reg_subckt = re.compile(SUBCKT_CLAUSE_FIND + re.escape(subckt_name) + r"(?=\s|$)", re.IGNORECASE)
+        reg_subckt = re.compile(SUBCKT_CLAUSE_FIND + re.escape(subckt_name) + r"(?=[\s(,;]|$)", re.IGNORECASE)
         # 1. Find Encoding
         try:
             encoding = detect_encoding(library, r"[\* a-zA-Z]")

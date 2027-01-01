@@ -69,6 +69,10 @@ class SpiceCircuitInstance(SpiceComponent, BaseSubCircuitInstance):
         else:
             return None
 
+    def get_value(self) -> str | None:
+        """Returns the name of the sub-circuit. This is never a number, not even for names like 4N25 and 74HC04."""
+        return self.get_value_str()
+
     def set_value(self, value):
         """Makes sure the copies are invalidated"""
         super().set_value(value)

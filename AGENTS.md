@@ -80,7 +80,7 @@ Tests use Python's built-in `unittest` framework. Run them directly — there is
 
 ```bash
 # Run the full test suite (mirrors CI)
-python unittests/sweep_iterators_unittest.py
+python unittests/test_sweep_iterators.py
 python unittests/test_spicelib.py
 python unittests/test_qspice_rawread.py
 python unittests/test_spice_editor.py

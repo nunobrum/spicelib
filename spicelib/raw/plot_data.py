@@ -14,6 +14,7 @@ from ..utils.float_unit import scan_eng
 from .raw_classes import Axis, TraceRead, SpiceReadException
 
 from ..utils.detect_encoding import detect_encoding, EncodingDetectError
+from ..utils.safe_math_eval import safe_eval
 
 _logger = logging.getLogger("spicelib.PlotData")
 
@@ -353,8 +354,6 @@ class PlotData(PlotInterface):
                 # This is the axis trace
                 self._axis = Axis(trace_info.name, trace_info.var_type, self._nPoints,
                                   inv_dtype_map[trace_info.dtype], trace_data)
-                if self._steps is not None:
-                    self._axis.set_steps(self._steps)
                 self._read_traces[trace_info.name] = self._axis
             else:
                 # Create trace object
@@ -393,6 +392,9 @@ class PlotData(PlotInterface):
                 else:
                     self._read_traces[var.name].data[point] = float(value)
                 var_index += 1
+        # Steps can only be located once the axis data has been read
+        if self._axis is not None and self._steps is not None:
+            self._axis.set_steps(self._steps)
         # Remaining empty lines if exist are ignored
         while True:
             cursor = raw_file.tell()
@@ -574,10 +576,7 @@ class PlotData(PlotInterface):
         local_vars.update({name: scan_eng(value) for name, value in self._spice_params.items()})
         self.read_trace_data(used_vars)
         local_vars.update({namify(name): self._read_traces[name].data for name in used_vars})
-        try:
-            trace.data = eval(formula, local_vars)
-        except Exception as err:
-            raise RuntimeError(f'Error computing alias "{alias}" with formula "{formula}"') from err
+        trace.data = safe_eval(formula, local_vars)
         return trace
 
     @staticmethod
@@ -596,8 +595,12 @@ class PlotData(PlotInterface):
 
     def read_trace_data(self, list_of_traces: list[str]):
         """
-        Reads the trace data from the binary section of the RAW file.
+        Reads the trace data from the binary section of the RAW file. The axis is only read once.
         """
+        # The axis may not be loaded yet (lazy mode), so take its name from the header information.
+        if self._has_axis and self._trace_info[0].name not in list_of_traces:  # If axis is not in the list, add it
+            list_of_traces = [self._trace_info[0].name] + list(list_of_traces)
+
         with open(self._raw_filename, 'rb') as raw_file:
 
             if self._raw_type == "binary:":
@@ -611,27 +614,27 @@ class PlotData(PlotInterface):
                     previous_data_size = 0
                     start_index = 0
                     # Always read the axis first, if it exists and was not read before
-                    if self._has_axis and self._trace_info and (self._axis is None):
+                    if self._has_axis and self._trace_info:
                         trace_info = self._trace_info[0]
                         start_index = 1
                         data_size = self._nPoints * np.dtype(trace_info.dtype).itemsize
-                        # read this trace
-                        raw_file.seek(self._fpos_data + previous_data_size)  # Move to the beginning of the data section
-                        raw_data = self._read_bytes_from_file(raw_file, data_size)
-                        assert len(raw_data) == data_size, "Invalid RAW file. Not enough data in the binary section."
+                        if self._axis is None:
+                            # read this trace
+                            raw_file.seek(self._fpos_data + previous_data_size)  # Move to the beginning of the data section
+                            raw_data = self._read_bytes_from_file(raw_file, data_size)
+                            assert len(raw_data) == data_size, "Invalid RAW file. Not enough data in the binary section."
+                            data = np.frombuffer(raw_data, dtype=trace_info.dtype)
+                            # Now create the axis
+                            num_type = inv_dtype_map[trace_info.dtype]
+                            trace = Axis(trace_info.name, trace_info.var_type, self._nPoints, num_type, data)
+                            self._axis = trace
+                            self._read_traces[trace_info.name] = trace
+                            if self._verbose:
+                                _logger.debug(f"Axis '{trace.name}' read successfully. Data type: {trace_info.dtype}, First 5 values: {trace.data[:5]}")
+                            # Set the steps if they exist
+                            if self._steps is not None:
+                                self._axis.set_steps(self._steps)
                         previous_data_size += data_size
-                        data = np.frombuffer(raw_data, dtype=trace_info.dtype)
-                        # Now create the axis
-                        num_type = inv_dtype_map[trace_info.dtype]
-                        trace = Axis(trace_info.name, trace_info.var_type, self._nPoints, num_type, data)
-                        self._axis = trace
-                        self._read_traces[trace_info.name] = trace
-                        if self._verbose:
-                            _logger.debug(f"Axis '{trace.name}' read successfully. Data type: {trace_info.dtype}, First 5 values: {trace.data[:5]}")
-                        # Set the steps if they exist
-                        if self._steps is not None:
-                            self._axis.set_steps(self._steps)
-
                     for trace_info in self._trace_info[start_index:]:
                         data_size = np.dtype(trace_info.dtype).itemsize * self._nPoints
                         if trace_info.name in list_of_traces:
@@ -655,10 +658,7 @@ class PlotData(PlotInterface):
                     # create the numpy num_type for the structured array
                     read_dtypes = []
                     for i, trace_info in enumerate(self._trace_info):
-                        if i == 0 and self._has_axis and (self._axis is None):
-                            # Always read the axis first, if it exists and was not read before
-                            read_dtypes.append((trace_info.name, trace_info.dtype))
-                        elif trace_info.name in list_of_traces:
+                        if trace_info.name in list_of_traces:
                             read_dtypes.append((trace_info.name, trace_info.dtype))
                         else:
                             # void num_type, to skip this trace
@@ -673,18 +673,19 @@ class PlotData(PlotInterface):
                     if self._verbose:
                         _logger.debug(f"Binary data read successfully. Data shape: {data.shape}")
                     for i, trace_info in enumerate(self._trace_info):
-                        if i == 0 and self._has_axis and (self._axis is None):
-                            # Now create the axis
-                            trace_data = data[trace_info.name]
-                            num_type = inv_dtype_map[trace_info.dtype]
-                            trace = Axis(trace_info.name, trace_info.var_type, self._nPoints, num_type, trace_data)
-                            self._axis = trace
-                            self._read_traces[trace_info.name] = trace
-                            if self._verbose:
-                                _logger.debug(f"Axis '{trace.name}' read successfully. Data type: {trace_info.dtype}, First 5 values: {trace.data[:5]}")
-                            # Set the steps if they exist
-                            if self._steps is not None:
-                                self._axis.set_steps(self._steps)
+                        if i == 0 and self._has_axis:
+                            if self._axis is None:
+                                # Now create the axis
+                                trace_data = data[trace_info.name]
+                                num_type = inv_dtype_map[trace_info.dtype]
+                                trace = Axis(trace_info.name, trace_info.var_type, self._nPoints, num_type, trace_data)
+                                self._axis = trace
+                                self._read_traces[trace_info.name] = trace
+                                if self._verbose:
+                                    _logger.debug(f"Axis '{trace.name}' read successfully. Data type: {trace_info.dtype}, First 5 values: {trace.data[:5]}")
+                                # Set the steps if they exist
+                                if self._steps is not None:
+                                    self._axis.set_steps(self._steps)
                         elif trace_info.name in list_of_traces:
                             trace_data = data[trace_info.name]
                             num_type = inv_dtype_map[trace_info.dtype]
@@ -920,7 +921,7 @@ class PlotData(PlotInterface):
             else:
                 return range(len(self._steps))  # Returns all the steps
 
-    def export(self, columns: list | None = None, step: int | list[int] = -1, **kwargs) -> dict[str, list]:
+    def export(self, columns: list | tuple | None = None, step: int | list[int] = -1, **kwargs) -> dict[str, list]:
         """
         Returns a native python class structure with the requested trace data and steps.
         It consists of an ordered dictionary where the columns are the keys and the values are lists with the data.
@@ -935,10 +936,16 @@ class PlotData(PlotInterface):
         """
         if columns is None:
             columns = self.get_trace_names()  # if no columns are given, use all traces
+        elif isinstance(columns, tuple):
+            columns = list(columns)
+        elif isinstance(columns, list):
+            pass
         else:
-            # The axis may not be loaded yet (lazy mode), so take its name from the header information.
-            if self._has_axis and self._trace_info[0].name not in columns:  # If axis is not in the list, add it
-                columns = [self._trace_info[0].name] + list(columns)
+            raise TypeError(f"Expecting a tuple or a list, got '{type(columns)}")
+
+        # The axis may not be loaded yet (lazy mode), so take its name from the header information.
+        if self._has_axis and self._trace_info[0].name not in columns:  # If axis is not in the list, add it
+            columns = [self._trace_info[0].name] + columns
 
         if isinstance(step, list):
             steps_to_read = step  # If a list of steps is given, use it

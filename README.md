@@ -1,6 +1,6 @@
 # README <!-- omit in toc -->
 
-_current version: 1.6.5_
+_current version: 1.6.6_
 
 *spicelib* is a toolchain of python utilities design to interact with spice simulators, as for example:
 
@@ -281,8 +281,9 @@ there. It is also possible to open a .asc file and to generate a spice netlist f
 
 The `LTspice` class tries to detect the correct path of the LTspice installation depending on the platform. On Linux
 it expects LTspice to be installed under wine. On macOS, it first looks for LTspice installed under wine, and when it
-cannot be found, it will look for native LTspice. The reason is that the command line interface of the native LTspice is
-severely limited.
+cannot be found, it will look for the LTspice app. Since version 26, that app is the Windows version with its own wine,
+and spicelib uses it as such. Open the app once before using it with spicelib, as that installs its files. Older versions
+of the app are native, and their command line interface is severely limited.
 
 If you use LTspice, please make sure that you have installed the libraries via Settings: `Operation`
 tab, `Model Update` button.
@@ -554,8 +555,8 @@ AscEditor has some limitations and differences in regard to SpiceEditor.
   components), you may address the parameter individually (see the voltage source example above).
 
 Resumed, it is better to use SpiceEditor than AscEditor, as it is more straightforward. On macOS, it is recommended to
-use LTspice under wine, or to export the netlist manually, as macOS's LTspice does not support automated export of
-netlists.
+use LTspice 26 or later, or LTspice under wine, or to export the netlist manually, as the older native versions do not
+support automated export of netlists.
 
 #### Hierarchical circuits: reading and editing
 
@@ -1133,6 +1134,22 @@ For support and improvement requests please open an Issue
 in [GitHub spicelib issues](https://github.com/nunobrum/spicelib/issues)
 
 ## History
+* Version 1.6.6
+  * Protecting against a code injection vulnerability in the eval() function used in the qsch parser
+    See https://github.com/nunobrum/spicelib/security/advisories/GHSA-2x85-3pjc-7c9w
+    Thanks to @amir-benamor for reporting this issue.
+  * Read lowercase 'meg' as mega, not milli (PR #335 - @mh-masum6875)
+  * Fixing problem with a second export (PR #336 - @muhammad-ishar)
+  * Read LTspice text exports without steps in LTSpiceExport (PR #337 - @tm-droid)
+  * Bug Fix: Lost points and wrong values when merging raw files (PR #338 - @grumpyboomer)
+  * Bug Fix: Preserve the requested point count and endpoints in sweep_n (PR #339 - @sy12666 w/ Claude)
+  * Bug Fix: Return the correct length of one step on TraceRead.get_len()(PR #341 - @Sid3548 w/ Claude)
+  * Bug Fix: Interpolate trace values on descending DC sweeps (PR #342 - @Sid3548 w/ Codex)
+  * Bug Fix: Fix reading ASCII RAW files with stepped data (PR #344 -abdelrahmanwesamgad)
+  * Bug Fix: Keep tokens apart when joining continuation lines (PR #345 - @muhammad-ishar)
+  * RawWrite: write AC, double precision and DC data that can be read again (PR #348 - @123yoshi w/ Claude)
+  * SpiceEditor: fix sub-circuits with names like 4N25, 74HC04 and ADA4084-2 (PR #349 - @123yoshi)
+  * Support for LTspice 26 on MacOS (PR #350 - @muhammad-ishar)
 * Version 1.6.5
   * Fixing problem with .SUBCKT naming (PR #329)
   * Fixing issue #330 - RawRead.get_axis() raises RuntimeError on binary RAW files in lazy mode (traces_to_read=None) (and PR #330)

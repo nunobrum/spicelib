@@ -28,7 +28,7 @@ from time import strftime
 
 from .raw_read import RawRead
 from .raw_classes import DataSet
-from numpy import array, float32, zeros
+from numpy import array, array_equal, complex128, float32, float64, searchsorted, zeros
 
 
 class Trace(DataSet):
@@ -93,15 +93,31 @@ class RawWrite:
 
     def _str_flags(self):
         flags = [self.flag_numtype]
+        if self._is_double():
+            flags.append('double')
         if self.flag_forward:
             flags.append('forward')
         if self.flag_log:
             flags.append('log')
         if self.flag_stepped:
             flags.append('stepped')
-        if self.flag_fastaccess:
+        if self._is_fastaccess():
             flags.append('fastaccess')
         return ' '.join(flags)
+
+    def _is_double(self) -> bool:
+        """All traces of a file have the same precision, except for the axis, which is always double."""
+        return self.flag_numtype != 'complex' and any(trace.numerical_type == 'double' for trace in self._traces[1:])
+
+    def _is_fastaccess(self) -> bool:
+        # Don't know why, but complex RAW files aren't converted to FastAccess
+        return self.flag_fastaccess and self.flag_numtype != 'complex'
+
+    def _dtypes(self) -> list:
+        """The types in which LTspice expects the traces in the binary section"""
+        if self.flag_numtype == 'complex':
+            return [complex128] * len(self._traces)
+        return [float64] + [float64 if self._is_double() else float32] * (len(self._traces) - 1)
 
     def add_trace(self, trace: Trace):
         """
@@ -118,7 +134,8 @@ class RawWrite:
                 self.plot_name = self.plot_name or 'Transient Analysis'
                 flag_numtype = 'real'
             elif trace.whattype == 'frequency':
-                if (trace.numerical_type != 'complex' and self.flag_numtype != 'complex') or 'Noise' in self.plot_name:
+                if ((trace.numerical_type != 'complex' and self.flag_numtype != 'complex')
+                        or 'Noise' in (self.plot_name or '')):
                     self.plot_name = self.plot_name or 'Noise Spectral Density - (V/Hz½ or A/Hz½)'
                     flag_numtype = 'real'
                 else:
@@ -138,6 +155,8 @@ class RawWrite:
         else:
             if len(self._traces[0]) != len(trace):
                 raise IndexError("The trace needs to be the same size as trace 0")
+            if trace.numerical_type == 'complex' and self.flag_numtype != 'complex':
+                raise ValueError("Complex traces need an axis with numerical_type='complex'")
         self._traces.append(trace)
 
     def save(self, filename: Path | str):
@@ -165,15 +184,14 @@ class RawWrite:
             f.write(f"\t{i}\t{trace.name}\t{trace.whattype}\n".encode(self.encoding))
         total_bytes = 0
         f.write("Binary:\n".encode(self.encoding))
-        if self.flag_fastaccess and self.flag_numtype != 'complex':  # Don't know why, but complex RAW files aren't
-            # converted to FastAccess
-            for trace in self._traces:
-                f.write(trace.data.tobytes())
+        columns = [trace.data.astype(dtype, copy=False) for trace, dtype in zip(self._traces, self._dtypes())]
+        if self._is_fastaccess():
+            for column in columns:
+                f.write(column.tobytes())
         else:
-            fmts = {trace: tobytes_for_trace(trace) for trace in self._traces}
             for i in range(len(self._traces[0])):
-                for trace in self._traces:
-                    total_bytes += f.write(fmts[trace](trace.data[i]))
+                for column in columns:
+                    total_bytes += f.write(column[i].tobytes())
         f.close()
 
     @staticmethod
@@ -284,7 +302,7 @@ class RawWrite:
                 i = 0  # incomming data counter
                 e = 0  # existing data counter
 
-                while e < len(my_axis)-1 and i < len(other_axis)-1:
+                while e < len(my_axis) and i < len(other_axis):
                     error = other_axis[i] - my_axis[e]
                     if abs(error) < admissible_error:
                         new_axis.append(min(my_axis[e], other_axis[i]))
@@ -303,8 +321,11 @@ class RawWrite:
                 for trace_name in trace_filter:
                     imported_trace = other.get_trace(trace_name)
                     new_name = self._rename_netlabel(trace_name, **kwargs)
-                    imported_trace.name = new_name
-                    self._imported_data.append(imported_trace)
+                    # Keep the axis of this raw next to the data, it is needed when interpolating to the new axis
+                    self._imported_data.append((
+                        Trace(new_name, imported_trace.get_wave(from_step), imported_trace.whattype,
+                              imported_trace.numerical_type),
+                        other_axis))
         else:
             assert len(self._traces[0]) == len(other.get_axis(from_step)), \
                 "The two instances should have the same size. To avoid this use force_axis_alignment=True option"
@@ -316,30 +337,28 @@ class RawWrite:
 
     @staticmethod
     def _interpolate(trace_data, trace_axis, new_axis: array):
+        descending = trace_axis[1] < trace_axis[0]
+        if descending:
+            trace_axis = trace_axis[::-1]
+            trace_data = trace_data[::-1]
         new_data = zeros(len(new_axis), dtype=trace_data.dtype)
-        new_data[0] = trace_data[0]
-
-        slope = (trace_data[1] - trace_data[0])/(trace_axis[1] - trace_axis[0])
-        i = 1
-        for j, t in enumerate(new_axis):
-            while trace_axis[i] < t:
-                i += 1
-                slope = (trace_data[i] - trace_data[i-1])/(trace_axis[i] - trace_axis[i-1])
-            new_data[j] = trace_data[i-1] + slope * (t - trace_axis[i-1])
+        indices = searchsorted(trace_axis, new_axis, side='right')
+        indices = indices.clip(1, len(trace_axis) - 1)
+        fractions = (new_axis - trace_axis[indices - 1]) / (trace_axis[indices] - trace_axis[indices - 1])
+        new_data[:] = trace_data[indices - 1] + fractions * (trace_data[indices] - trace_data[indices - 1])
         return new_data
 
     def _consolidate(self):
         if self._new_axis and self._imported_data:
             new_axis = self._new_axis
-            axis_length = len(new_axis)
             old_axis = self._traces[0]
-            if axis_length != len(old_axis):
-                my_axis = old_axis.data
+            my_axis = old_axis.data
+            if not array_equal(my_axis, new_axis):
                 for trace in self._traces[1:]:
                     trace.data = self._interpolate(trace.data, my_axis, new_axis)
-            for imported_trace in self._imported_data:
+            for imported_trace, imported_axis in self._imported_data:
                 new_trace = Trace(imported_trace.name,
-                                  self._interpolate(imported_trace.get_wave(), imported_trace.axis.get_wave(), new_axis),
+                                  self._interpolate(imported_trace.data, imported_axis, new_axis),
                                   imported_trace.whattype, imported_trace.numerical_type)
                 self._traces.append(new_trace)
             self._traces[0] = Trace(old_axis.name, new_axis,
@@ -369,9 +388,3 @@ class RawWrite:
     def __getitem__(self, item):
         """Helper function to access traces by using the [ ] operator."""
         return self.get_trace(item)
-
-
-def tobytes_for_trace(trace: Trace):
-    def tobytes(value):
-        return value.tobytes()
-    return tobytes
