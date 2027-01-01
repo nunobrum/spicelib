@@ -28,7 +28,7 @@ from time import strftime
 
 from .raw_read import RawRead
 from .raw_classes import DataSet
-from numpy import array, array_equal, float32, searchsorted, zeros
+from numpy import array, array_equal, complex128, float32, float64, searchsorted, zeros
 
 
 class Trace(DataSet):
@@ -93,15 +93,31 @@ class RawWrite:
 
     def _str_flags(self):
         flags = [self.flag_numtype]
+        if self._is_double():
+            flags.append('double')
         if self.flag_forward:
             flags.append('forward')
         if self.flag_log:
             flags.append('log')
         if self.flag_stepped:
             flags.append('stepped')
-        if self.flag_fastaccess:
+        if self._is_fastaccess():
             flags.append('fastaccess')
         return ' '.join(flags)
+
+    def _is_double(self) -> bool:
+        """All traces of a file have the same precision, except for the axis, which is always double."""
+        return self.flag_numtype != 'complex' and any(trace.numerical_type == 'double' for trace in self._traces[1:])
+
+    def _is_fastaccess(self) -> bool:
+        # Don't know why, but complex RAW files aren't converted to FastAccess
+        return self.flag_fastaccess and self.flag_numtype != 'complex'
+
+    def _dtypes(self) -> list:
+        """The types in which LTspice expects the traces in the binary section"""
+        if self.flag_numtype == 'complex':
+            return [complex128] * len(self._traces)
+        return [float64] + [float64 if self._is_double() else float32] * (len(self._traces) - 1)
 
     def add_trace(self, trace: Trace):
         """
@@ -118,7 +134,8 @@ class RawWrite:
                 self.plot_name = self.plot_name or 'Transient Analysis'
                 flag_numtype = 'real'
             elif trace.whattype == 'frequency':
-                if (trace.numerical_type != 'complex' and self.flag_numtype != 'complex') or 'Noise' in self.plot_name:
+                if ((trace.numerical_type != 'complex' and self.flag_numtype != 'complex')
+                        or 'Noise' in (self.plot_name or '')):
                     self.plot_name = self.plot_name or 'Noise Spectral Density - (V/Hz½ or A/Hz½)'
                     flag_numtype = 'real'
                 else:
@@ -138,6 +155,8 @@ class RawWrite:
         else:
             if len(self._traces[0]) != len(trace):
                 raise IndexError("The trace needs to be the same size as trace 0")
+            if trace.numerical_type == 'complex' and self.flag_numtype != 'complex':
+                raise ValueError("Complex traces need an axis with numerical_type='complex'")
         self._traces.append(trace)
 
     def save(self, filename: Path | str):
@@ -165,15 +184,14 @@ class RawWrite:
             f.write(f"\t{i}\t{trace.name}\t{trace.whattype}\n".encode(self.encoding))
         total_bytes = 0
         f.write("Binary:\n".encode(self.encoding))
-        if self.flag_fastaccess and self.flag_numtype != 'complex':  # Don't know why, but complex RAW files aren't
-            # converted to FastAccess
-            for trace in self._traces:
-                f.write(trace.data.tobytes())
+        columns = [trace.data.astype(dtype, copy=False) for trace, dtype in zip(self._traces, self._dtypes())]
+        if self._is_fastaccess():
+            for column in columns:
+                f.write(column.tobytes())
         else:
-            fmts = {trace: tobytes_for_trace(trace) for trace in self._traces}
             for i in range(len(self._traces[0])):
-                for trace in self._traces:
-                    total_bytes += f.write(fmts[trace](trace.data[i]))
+                for column in columns:
+                    total_bytes += f.write(column[i].tobytes())
         f.close()
 
     @staticmethod
@@ -370,9 +388,3 @@ class RawWrite:
     def __getitem__(self, item):
         """Helper function to access traces by using the [ ] operator."""
         return self.get_trace(item)
-
-
-def tobytes_for_trace(trace: Trace):
-    def tobytes(value):
-        return value.tobytes()
-    return tobytes
