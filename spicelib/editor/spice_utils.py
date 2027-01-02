@@ -96,14 +96,14 @@ def PREFIX_AND_NODES_RGX(prefix: str, nodes_min: int, nodes_max: int = None, in_
     nodes_str = str(nodes_min)
     if nodes_max is not None:
         nodes_str += "," + str(nodes_max)
-        # designator: word
+        # designator: word, or only the prefix, as in K L1 L2 1
         # nodes: 1 or more words with signs and . allowed. DO NOT include '=' (like with \S) as it will mess up params
         # The ¥ is for qspice
     prefix += "[§†]?" if qspice_prefix_quirk else "§?"
     if in_quotes:
-        return "^(?P<designator>" + prefix + "\\w+)(?P<nodes>\\s+«(?:\\s?[\\w+\\./¥«´»-]+){" + nodes_str + "}\\s*»)"
+        return "^(?P<designator>" + prefix + "\\w*)(?P<nodes>\\s+«(?:\\s?[\\w+\\./¥«´»-]+){" + nodes_str + "}\\s*»)"
     else:
-        return "^(?P<designator>" + prefix + "\\w+)(?P<nodes>(?:\\s+[\\w+\\./¥«»-]+){" + nodes_str + "})"
+        return "^(?P<designator>" + prefix + "\\w*)(?P<nodes>(?:\\s+[\\w+\\./¥«»-]+){" + nodes_str + "})"
 
 END_LINE_TERM = '\n'  #: This controls the end of line terminator used
 
@@ -219,7 +219,7 @@ REPLACE_REGEXS : Dict[str, str] = {
     # Qxxx Collector Base Emitter [Substrate Node] model [area] [off] [IC=<Vbe, Vce>] [temp=<T>]
     # Bipolar. The substrate node can be in brackets, then it is the last node and words without a "=" can follow
     # the model: Q1 c b e [s] model [NPN] [area] [off]
-    'Q': r"^(?P<designator>Q§?\w+)(?P<nodes>(?:\s+[\w+\./¥«»-]+){3}(?:(\s+\[[^\s\]]+\])|(?:\s+[\w+\./¥«»-]+){0,2}))"
+    'Q': r"^(?P<designator>Q§?\w*)(?P<nodes>(?:\s+[\w+\./¥«»-]+){3}(?:(\s+\[[^\s\]]+\])|(?:\s+[\w+\./¥«»-]+){0,2}))"
          + MODEL_OR_VALUE_RGX + r"(?(3)(?:\s+[^\s=;]+)*)" + PARAM_RGX,
     # Rxxx n1 n2 <value> [tc=tc1, tc2, ...] [temp=<value>] ...
     # Rxxx n+ n- <value> <mname> <l=length> <w=width> ...

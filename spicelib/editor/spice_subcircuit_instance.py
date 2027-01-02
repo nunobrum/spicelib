@@ -43,8 +43,7 @@ class SpiceCircuitInstance(SpiceComponent, BaseSubCircuitInstance):
     def reset_attributes(self):
         """Resets the sub-circuit instance to its original state."""
         super().reset_attributes()
-        # The instruction below might fail if the sub-circuit was not parsed in the parent netlist.
-        self._subcircuit = self._netlist.get_subcircuit_named(self.value)  # In case it isn't given, get it from the parent
+        self._subcircuit = None  # The property below looks for it. This can fail because of a line in a library
 
     @property
     def subcircuit(self):

@@ -122,7 +122,7 @@ def tokenize_params(params_str: str) -> list[str]:
 def undress_designator(designator: str) -> str:
     """Removes any odd characters from the designator, such as §, which is sometimes used in the netlist but not always present. This is needed to compare the designator with the reference of the component, which does not contain these odd characters."""
     if len(designator) > 2 and designator[1] == '§':
-        return designator[0] + designator[2:]
+        return designator[0].upper() + designator[2:]
     return designator.upper()
 
 def _parse_params(params_str: str) -> dict:
@@ -218,6 +218,12 @@ def _insert_section(line: str, start: int, end: int, section: str) -> str:
     line = line.strip()
     return line
 
+
+def join_lines(line: str) -> str:
+    """Returns the line without its line breaks, the comments between them and the + of the continuation lines."""
+    return re.sub(r'(?:\s*;[^\n\r]*)?(?:[\n\r]+\s*[*;][^\n\r]*)*[\n\r]+\s*\+?\s*', ' ', line.rstrip())
+
+
 class SpiceComponent(Component):
     """
     Represents a SPICE component in the netlist. It allows the manipulation of the parameters and the value of the
@@ -238,6 +244,19 @@ class SpiceComponent(Component):
     #         return self._netlist.parent_reference() + self.reference
     #     return self.reference
 
+    @Component.reference.getter
+    def reference(self) -> str:
+        """The name of the component. This also works if the rest of the line can't be read."""
+        if not self._reference and self._obj:
+            try:
+                self.reset_attributes()
+            except (UnrecognizedSyntaxError, ValueError):
+                self._reference = self._reference_in_line()
+        return self._reference
+
+    def _reference_in_line(self) -> str:
+        return undress_designator(self._obj.split(maxsplit=1)[0])
+
     def reset_attributes(self):
         """Update attributes of a component at a specific line in the netlist
 
@@ -250,19 +269,19 @@ class SpiceComponent(Component):
         """
         if self._obj is None:
             return
-        prefix = self._obj[0]
+        prefix = self._obj[0].upper()
         regex = component_replace_regexs.get(prefix, None)
         if regex is None:
             error_msg = f"Component must start with one of these letters: {','.join(REPLACE_REGEXS.keys())}\n" \
                         f"Got {self._obj}"
             _logger.error(error_msg)
             raise NotImplementedError(error_msg)
-        new_line = re.sub(r'[\n\r]+\s*', ' ', self._obj) # cleans up line breaks and extra spaces and tabs
-        match = regex.match(new_line)
+        match = regex.match(join_lines(self._obj))
         if match is None or match.span() == (0, 0):
             raise UnrecognizedSyntaxError(self._obj, regex.pattern)
 
         info = match.groupdict()
+        params = _parse_params(info.get('params') or "")  # this can fail, so do it before the attributes are set
         self._attributes.clear()
         for attr in info:
             if attr == 'designator':
@@ -274,7 +293,7 @@ class SpiceComponent(Component):
                     self._attributes['value'] = info[attr].strip()
             elif attr == 'params':
                 if info[attr]:
-                    self.attributes['params'] = _parse_params(info[attr])
+                    self._attributes['params'] = params
             elif attr in ('number', 'formula1', 'formula2', 'formula3'):
                 continue  # these are subgroups of VALUE, ignore
             else:
@@ -290,22 +309,18 @@ class SpiceComponent(Component):
         """
         # Reconstruct the line from the attributes. This will not preserve the original formatting, by reparsing
         # again the line updating the parameters.
-        prefix = self.reference[0]
+        prefix = self.reference[0].upper()
         regex = component_replace_regexs.get(prefix, None)
         if regex is None:
             error_msg = f"Component must start with one of these letters: {','.join(REPLACE_REGEXS.keys())}\n" \
                         f"Got {self._obj}"
             _logger.error(error_msg)
             raise NotImplementedError(error_msg)
-        match = regex.match(self._obj)
+        new_line = join_lines(self._obj)
+        match = regex.match(new_line)
         if match is None:
             raise UnrecognizedSyntaxError(self._obj, regex.pattern)
         info = match.groupdict()
-        if self._obj is not None:
-            new_line: str = self._obj[:]  # make a copy
-        else:
-            new_line = ''
-        new_line = re.sub(r'[\n\r]+\s*', ' ', new_line)
         offset = 0
         update_done = False
         for attr in info:
@@ -319,15 +334,17 @@ class SpiceComponent(Component):
                         new_ref = self.reference[0] + '§' + self.reference[1:]
                     else:
                         new_ref = self.reference
+                    length = len(new_line)
                     new_line = _insert_section(new_line, start + offset, stop + offset, new_ref)
-                    offset += len(new_ref) - len(old_ref)
+                    offset += len(new_line) - length  # _insert_section() can add spaces
                     update_done = True
             elif attr == 'nodes':
                 old_nodes_str = info[attr]
                 new_nodes_str = ' ' + self.port_names(' ')
                 if old_nodes_str != new_nodes_str:
+                    length = len(new_line)
                     new_line = _insert_section(new_line, start + offset, stop + offset, new_nodes_str)
-                    offset += len(new_nodes_str) - len(old_nodes_str)
+                    offset += len(new_line) - length
                     update_done = True
             elif attr == 'params':
                 old_params_str = info[attr] or ""  # in case of no params, make it empty string
@@ -364,7 +381,6 @@ class SpiceComponent(Component):
                             new_line += ' ' + new_params_str
                     else:
                         new_line = _insert_section(new_line, start + offset, stop + offset, new_params_str)
-                    offset += len(new_params_str) - len(old_params_str)
                     update_done = True
             else:
                 if hasattr(self, attr):
@@ -373,8 +389,9 @@ class SpiceComponent(Component):
                     if isinstance(new_attr_value, (float, int)):
                         new_attr_value = format_eng(new_attr_value)
                     if old_attr_value != new_attr_value:
+                        length = len(new_line)
                         new_line = _insert_section(new_line, start + offset, stop + offset, new_attr_value)
-                        offset += len(new_attr_value) - len(old_attr_value)
+                        offset += len(new_line) - length
                         update_done = True
                 else:
                     pass  # attribute not present, do nothing
@@ -394,7 +411,13 @@ class SpiceComponent(Component):
         """
         if self._obj != "":
             # try to rewrite the line preserving formatting
-            return self.rewrite_lines(stream)
+            try:
+                return self.rewrite_lines(stream)
+            except (UnrecognizedSyntaxError, ValueError):
+                if self._attributes or self.reference != self._reference_in_line():
+                    raise
+                # A line that can't be read was not changed either
+                return stream.write(self._obj)
 
         # Write a line from the stored attributes
         count = stream.write(self.reference)
@@ -430,6 +453,7 @@ class SpiceComponent(Component):
 
     def set_value(self, value):
         """Informs the netlist that the value of the component has changed"""
+        self.attributes  # raises the error of a line that can't be read, before the sub-circuit is copied
         perm = SpiceComponent.begin_update(self)
         if perm == UpdatePermission.Deny:
             raise PermissionError("Updates are currently not allowed.")
@@ -444,6 +468,7 @@ class SpiceComponent(Component):
 
     def set_parameter(self, key: str, value):
         """Informs the netlist that a parameter of the component has changed"""
+        self.attributes  # raises the error of a line that can't be read, before the sub-circuit is copied
         perm = SpiceComponent.begin_update(self)
         if perm == UpdatePermission.Deny:
             raise PermissionError("Updates are currently not allowed")

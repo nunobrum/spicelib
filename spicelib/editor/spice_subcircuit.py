@@ -34,7 +34,7 @@ from .spice_utils import subckt_regex, SUBCKT_CLAUSE_FIND, \
 from .primitives import ValueType, Primitive, try_value
 from .updates import UpdateType, UpdatePermission
 from .base_subcircuit import BaseSubCircuit
-from .spice_components import SpiceComponent, component_replace_regexs, _insert_section
+from .spice_components import SpiceComponent, component_replace_regexs, join_lines, _insert_section
 from .spice_subcircuit_instance import SpiceCircuitInstance
 from .base_editor import SUBCKT_DIVIDER, PARAM_REGEX, BaseEditor
 
@@ -74,11 +74,16 @@ def get_line_command(line: str | Primitive) -> str:
     elif isinstance(line, IncludeFile):
         return ".INCLUDE"
     elif isinstance(line, (SpiceComponent, SpiceCircuitInstance)):
-        return line.obj[0] # pyright: ignore[reportOptionalSubscript]
+        return line.obj[0].upper() # pyright: ignore[reportOptionalSubscript]
     elif isinstance(line, Primitive):
         return get_line_command(line.obj) # pyright: ignore[reportArgumentType]
     else:
         raise SyntaxError(f'Unrecognized command in line "{line}"')
+
+
+def _is_end_command(cmd: str) -> bool:
+    """Returns True for .END, .ENDS and .ENDC. Others, like .ENDMACHINE, .ENDIF and .ENDL, only end their own section."""
+    return re.match(r'\.END(S\w*|C)?(?!\w)', cmd) is not None
 
 
 def _is_unique_instruction(instruction):
@@ -223,7 +228,7 @@ class SpiceCircuit(BaseSubCircuit):
             else:
                 primitive = Primitive(netlist=self, obj=line)
                 self.netlist.append(primitive)
-                if cmd.startswith('.END'):  # True for either .END, .ENDS and .ENDC primitives
+                if _is_end_command(cmd):
                     self.update_permission = UpdatePermission.Inform
                     return True  # If a sub-circuit is ended correctly, returns True
         return False  # If a sub-circuit ends abruptly, returns False
@@ -253,7 +258,7 @@ class SpiceCircuit(BaseSubCircuit):
             elif isinstance(primitive, Primitive):
                 line: str = primitive.obj # pyright: ignore[reportAssignmentType]
                 # Writes the modified sub-circuits at the end just before the .END clause
-                if line.upper().startswith(".END"):
+                if _is_end_command(get_line_command(line)):
                     # write here the modified sub-circuits
                     for sub in self.modified_subcircuits():
                         sub.write_lines(stream)
@@ -845,7 +850,7 @@ class SpiceCircuit(BaseSubCircuit):
                 prefix = get_line_command(line)
                 if prefix in component_replace_regexs:
                     regex = component_replace_regexs[prefix]
-                    match = regex.match(line.obj) # pyright: ignore[reportAssignmentType]
+                    match = regex.match(join_lines(line.obj)) # pyright: ignore[reportAssignmentType]
                     if match:
                         nodes = match.group('nodes').split()  # This separates by all space characters including \t
                         for node in nodes:
